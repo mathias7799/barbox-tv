@@ -53,9 +53,8 @@ try {
     Test-That 'also left of the main screen' ($list -contains '--window-position=-1160,190')
 
     $step = Get-NextStep 0 60 $false 0
-    Test-That 'closed once: back at once' (-not $step.Stop -and $step.Wait -le 2 -and $step.ClosedBefore)
-    Test-That 'closed again within 20 seconds: stays closed' ((Get-NextStep 0 10 $true 0).Stop)
-    Test-That 'closed again later: back' (-not (Get-NextStep 0 60 $true 0).Stop)
+    Test-That 'closed once: back at once' (-not $step.Stop -and $step.Wait -le 2 -and $step.Closed)
+    Test-That 'closed again just after: stays closed' ((Get-NextStep 0 10 $true 0).Stop)
     Test-That 'a crash is not a person closing it' (-not (Get-NextStep 1 10 $true 0).Stop)
     Test-That 'gone at once is not a person closing it' (-not (Get-NextStep 0 1 $true 0).Stop)
     Test-That 'one that cannot stay open is tried less often' ((Get-NextStep 1 2 $false 0).Wait -eq 2 -and (Get-NextStep 1 2 $false 5).Wait -eq 30)

@@ -144,6 +144,8 @@ two_screens
 ok 'it comes back with the TV' 'until_true 14 "[ \$(alive_count) = 2 ]"'
 kill $(alive | head -n 1); sleep 6
 ok 'one closed comes back alone' '[ $(alive_count) = 2 ]'
+kill $(alive | head -n 1)
+ok 'the other closed just after: both stay closed' 'until_true 9 "[ \$(alive_count) = 0 ] && [ -z \"\$(player_pid)\" ]"'
 quiet "$data/player.sh" stop
 
 echo "== a TV whose window lands on the other screen"

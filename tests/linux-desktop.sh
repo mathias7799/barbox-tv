@@ -4,14 +4,15 @@
 #
 #   sh tests/linux-desktop.sh labwc     Raspberry Pi OS' desktop: labwc wtype wlr-randr grim swayidle xwayland
 #   sh tests/linux-desktop.sh gnome     Debian's and Ubuntu's: gnome-shell xwayland
-#   sh tests/linux-desktop.sh x11       an older desktop: xserver-xorg-core xserver-xorg-video-dummy openbox xdotool imagemagick
+#   sh tests/linux-desktop.sh x11       an older desktop: xserver-xorg-core xserver-xorg-video-dummy openbox xdotool
 #
-# Also needed: Node, curl, dbus, x11-xserver-utils, x11-utils and Google Chrome. Made for a test runner.
+# Also needed: Node, curl, dbus, x11-xserver-utils, x11-utils, imagemagick, and Google Chrome or, without it, Edge.
+# Made for a test runner.
 # Pictures are left in the folder "pictures".
 set -u
 here=$(cd "$(dirname "$0")/.." && pwd)
 kind=${1:-}
-case "$kind" in labwc | gnome | x11) ;; *) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 2 ;; esac
+case "$kind" in labwc | gnome | x11) ;; *) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2 ;; esac
 box=$(mktemp -d) || exit 1
 home=$box/home run=$box/run log=$box/said.log
 data=$home/.local/share/barbox-tv
@@ -108,7 +109,7 @@ CONF
   esac
   sleep 2
 }
-sign_out() { end_all; sleep 2; server=''; serve; }
+sign_out() { end_all; sleep 2; }
 serve() { node "$here/tests/page-server.mjs" "$port" "$log" "$box" & server=$!; sleep 1; }
 
 picture() {
@@ -121,6 +122,8 @@ picture() {
 }
 # The page is one plain colour, so a screen with more than one has something over it: a panel, a bubble, another window.
 uncovered() {
+  # GNOME says in a notification that the screen cannot lock without its sign-in program, which is not here.
+  [ "$kind" != gnome ] || shell_eval 'Main.messageTray.getSources().forEach(s => s.destroy())' >/dev/null
   picture check
   file=$pictures/$kind-check.png
   [ -s "$file" ] || return 1
@@ -147,7 +150,7 @@ codes() { sed -n 's/.*"opened":"\([a-z0-9]*\)".*/\1/p' "$log" | sort -u | tr '\n
 # Where each TV last said it was, in order.
 places() { for c in $(codes); do grep "\"tv\":\"$c\"" "$log" | tail -n 1 | sed -n 's/.*"place":\[\([^]]*\)\].*/\1/p'; done | sort | tr '\n' ' '; }
 screens_now() { within xrandr --current --listactivemonitors | sed -n 's|.* \([0-9]*\)/[0-9]*x\([0-9]*\)/[0-9]*+\([0-9]*\)+\([0-9]*\) .*|\3,\4,\1,\2|p' | sort | tr '\n' ' '; }
-browsers() { for n in 1 2; do within env BARBOX_TV_LIBRARY=1 sh -c '. "$1"; browser=google-chrome; browsers_of "$(profile "$2")"' sh "$box/player" "$n"; done | wc -l; }
+browsers() { for n in 1 2; do within env BARBOX_TV_LIBRARY=1 sh -c '. "$1"; browser=$(find_browser); browsers_of "$(profile "$2")"' sh "$box/player" "$n"; done | wc -l; }
 
 echo "$kind"
 # The player outside its folder, so it can still be asked after it has been removed.
@@ -218,7 +221,10 @@ before=$(lines '"opened"')
 sign_in
 # labwc reads its own start file. The others start these entries from their session program, which is not here.
 [ "$kind" = labwc ] || within gio launch "$home/.config/autostart/barbox-tv.desktop"
-ok 'BarBox opens by itself on both' 'until_true 60 "[ \$((\$(lines '\''\"opened\"'\'') - $before)) -ge 2 ]"'
+# The network is late, as it often is on Wi-Fi.
+sleep 12
+serve
+ok 'BarBox opens by itself on both, also when the network comes later' 'until_true 60 "[ \$((\$(lines '\''\"opened\"'\'') - $before)) -ge 2 ]"'
 ok 'with the codes from last time' '[ "$(codes | wc -w)" = 2 ]'
 ok 'each on its own screen' 'until_true 30 "[ \"\$(places)\" = \"\$(screens_now)\" ]"'
 ok 'nothing lies over it' 'until_true 20 uncovered'

@@ -169,16 +169,13 @@ function Get-CleanPreferences {
 }
 
 # What to do when a TV's browser has gone. Closed by a person, it comes back at once; closed again within 20 seconds,
-# it stays closed. One that cannot stay open is tried less often, so the computer is not kept busy with it.
+# on whichever TV, it stays closed. One that cannot stay open is tried less often, so the computer is not kept busy with it.
 function Get-NextStep {
-    param([int]$Code, [double]$Lived, [bool]$ClosedBefore, [int]$Failures)
-    if ($Code -eq 0 -and $Lived -ge 3) {
-        if ($ClosedBefore -and $Lived -le 20) { return @{ Stop = $true; Wait = 0; ClosedBefore = $true; Failures = 0 } }
-        return @{ Stop = $false; Wait = 1; ClosedBefore = $true; Failures = 0 }
-    }
+    param([int]$Code, [double]$Lived, [bool]$ClosedJustBefore, [int]$Failures)
+    if ($Code -eq 0 -and $Lived -ge 3) { return @{ Stop = $ClosedJustBefore; Wait = 1; Closed = $true; Failures = 0 } }
     if ($Lived -lt 10) { $Failures = $Failures + 1 } else { $Failures = 0 }
     $wait = if ($Failures -gt 5) { 30 } else { 2 }
-    return @{ Stop = $false; Wait = $wait; ClosedBefore = $false; Failures = $Failures }
+    return @{ Stop = $false; Wait = $wait; Closed = $false; Failures = $Failures }
 }
 
 # Keeps screen and computer awake for as long as this program runs; Windows forgets it by itself when it ends, so no
@@ -278,10 +275,11 @@ function Start-Player {
         @{
             Number = [int]$tv.number; Screen = [string]$tv.screen; Folder = (Get-ProfileFolder $browser ([int]$tv.number))
             Process = $null; Place = ''; Opened = $null; NextTry = [datetime]::MinValue
-            ClosedBefore = $false; Failures = 0; Moves = 0; SeenWindow = $false; NoWindow = 0
+            Failures = 0; Moves = 0; SeenWindow = $false; NoWindow = 0
             Looks = 0; Pushes = 0; Lifts = 0; SeenFull = $false; NotFull = 0; Offline = $false
         }
     })
+    $script:closedAt = $null
     Write-Note ('started, TVs: ' + $tvs.Count)
     try {
         $out = $false
@@ -344,14 +342,14 @@ function Update-Tv {
             if ($Tv.Moves -ge 2) {
                 Write-Note ('TV ' + $Tv.Number + ': its screen changed')
                 Stop-Browser $Tv.Folder
-                $Tv.Process = $null; $Tv.NextTry = [datetime]::MinValue; $Tv.ClosedBefore = $false
+                $Tv.Process = $null; $Tv.NextTry = [datetime]::MinValue
                 return $false
             }
         }
         if ($Tv.Offline -and (Test-Online $Address)) {
             Write-Note ('TV ' + $Tv.Number + ': the network is there now, opened again')
             Stop-Browser $Tv.Folder
-            $Tv.Process = $null; $Tv.NextTry = [datetime]::MinValue; $Tv.ClosedBefore = $false
+            $Tv.Process = $null; $Tv.NextTry = [datetime]::MinValue
             return $false
         }
         # Edge can go on in the background with no window. For somebody looking at the TV it is closed.
@@ -375,7 +373,7 @@ function Update-Tv {
                 if ($Tv.NotFull -ge 60) {
                     Write-Note ('TV ' + $Tv.Number + ': not in full screen for a minute, opened again')
                     Stop-Browser $Tv.Folder
-                    $Tv.Process = $null; $Tv.NextTry = [datetime]::MinValue; $Tv.ClosedBefore = $false
+                    $Tv.Process = $null; $Tv.NextTry = [datetime]::MinValue
                 }
                 return $false
             }
@@ -400,9 +398,11 @@ function Update-Tv {
 
     $lived = ((Get-Date) - $Tv.Opened).TotalSeconds
     Write-Note ('TV ' + $Tv.Number + ': closed after ' + [int]$lived + ' s, code ' + $code)
-    $step = Get-NextStep $code $lived $Tv.ClosedBefore $Tv.Failures
+    # The 20 seconds people are told, and the time it takes BarBox to come back.
+    $again = $null -ne $script:closedAt -and ((Get-Date) - $script:closedAt).TotalSeconds -le 25
+    $step = Get-NextStep $code $lived $again $Tv.Failures
+    if ($step.Closed) { $script:closedAt = Get-Date }
     $Tv.Process = $null
-    $Tv.ClosedBefore = $step.ClosedBefore
     $Tv.Failures = $step.Failures
     $Tv.NextTry = (Get-Date).AddSeconds($step.Wait)
     return $step.Stop

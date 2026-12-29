@@ -5,8 +5,8 @@ in full screen on each TV, by itself, every evening.
 
 It is free, it installs nothing, and it can be removed again with one line.
 
-> **Status: first version.** The Linux script is tested with stand-ins and with a real browser on made-up screens, not
-> yet on a real bar's computer. The Windows script has not been run on Windows yet.
+> **Status: first version.** Both scripts are tested automatically on real Windows and Linux desktops with real browsers
+> ([what and how](#tests)), not yet on a real bar's computer with real TVs.
 > **The two lines below are not switched on yet**: `tv.barbox.dk/windows` and `tv.barbox.dk/linux` come when the tests pass.
 
 ## Set up
@@ -88,7 +88,10 @@ execution policy or your power settings.
   `systemd-inhibit`, `gnome-session-inhibit` or `kde-inhibit`; on X11 `xset`; on labwc `swayidle` is ended until the next
   sign-in.
 - The browser runs with a profile of its own, without the "restore pages" question, and may play sound without a click.
-- A browser that goes away is opened again after 1 to 3 seconds. One that cannot stay open is tried every 30 seconds.
+- A browser that goes away is opened again after about 3 seconds. One that cannot stay open is tried every 30 seconds.
+- When it opens, BarBox comes in front: on Windows of the taskbar and other windows, on GNOME of the overview it starts in.
+- On Windows, a BarBox that has been minimized or out of full screen for a minute is opened again.
+- If the network comes later than the computer, BarBox appears when it is there.
 - With more than one screen, each TV keeps its own. A TV that is off is waited for, and BarBox never opens on another
   TV instead. If a window lands on the wrong TV it is moved (Windows) or opened again (Linux), three times at most.
 
@@ -105,20 +108,34 @@ every day, so Edge gets `--app` with `--start-fullscreen`.
 - A code approved less than 30 seconds before the power goes may have to be approved again.
 - Windows in S mode does not run PowerShell. A company's policy may forbid scripts; the set-up then says so and removes
   itself.
+- On Linux, messages from the desktop itself may show on top of BarBox. Turn on *Do Not Disturb*.
+- Edge says for a few seconds how to leave full screen, each time it opens. Chrome does not.
 - Two screens that swap names, as when the cables are moved, swap TVs. Run the line again.
 
 ## Tests
 
+Every change is tested on GitHub's computers, on
+
+- **Windows** with Windows PowerShell 5.1, first with Chrome, then with Chrome hidden so Edge is used: the lines people paste, full
+  screen with nothing on top, sound, sleep held off, Alt+F4 once and twice, a crash, a sign-in with a late network, the code
+  remembered, and everything as before after the removal. These computers have one screen, so several TVs on Windows is
+  only tested in parts.
+- **labwc**, the Raspberry Pi's desktop, **GNOME** and an older **X11** desktop, each with two screens and a real browser: the
+  same, and on labwc a TV that is turned off and on again.
+- **dash, bash and busybox sh** with stand-ins for everything, and a download that breaks off anywhere.
+
 ```sh
 sh tests/linux.test.sh dash          # stand-ins for browser, screens and desktop; also bash and "busybox sh"
-node tests/linux-browser.test.mjs    # a real browser, headless, on two made-up screens
+node tests/linux-browser.test.mjs    # a real Chrome, headless, on two made-up screens
+sh tests/linux-desktop.sh labwc      # a real desktop, for a test computer; also gnome and x11
 ```
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests\windows.tests.ps1 -Browsers
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests\windows.tests.ps1
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests\windows-real.ps1 -ThrowAway   # only on a test computer
 ```
 
-They work in a folder of their own and touch nothing of yours. `BARBOX_TV_ADDRESS` opens another address than
+All but the last work in a folder of their own and touch nothing of yours. `BARBOX_TV_ADDRESS` opens another address than
 `https://tv.barbox.dk/`, for trying things out.
 
 Next: a small program that turns the TVs on and off and switches their input. See [docs/DESIGN.md](docs/DESIGN.md).

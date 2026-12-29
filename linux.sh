@@ -292,8 +292,9 @@ apps=${XDG_DATA_HOME:-$HOME/.local/share}/applications
 state=${XDG_RUNTIME_DIR:-$data}/barbox-tv
 address=${BARBOX_TV_ADDRESS:-https://tv.barbox.dk/}
 
-# A second close within this long after BarBox came back means that somebody wants out.
-CLOSE_AGAIN=20
+# Two closes within this long mean that somebody wants out: the 20 seconds people are told, and the time it takes
+# BarBox to come back.
+CLOSE_AGAIN=25
 
 case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in da*) danish=yes ;; *) danish=no ;; esac
 say() { if [ "$danish" = yes ]; then printf '%s\n' "$1"; else printf '%s\n' "$2"; fi; }
@@ -495,6 +496,7 @@ start_player() {
     stay_awake
   fi
   echo "$$" > "$state/pid"
+  rm -f "$state/closed"
   if [ -f "$data/log" ] && [ "$(wc -c < "$data/log")" -gt 100000 ]; then rm -f "$data/log"; fi
   browser=$(setting browser)
   address=$(setting address)
@@ -535,7 +537,7 @@ close_all() {
 keep_open() {
   number=$1 screen=$2
   folder=$(profile "$number")
-  pid='' failures=0 closed_before=no misplaced=0
+  pid='' failures=0 misplaced=0
   trap 'end_browser "$folder"; exit 0' TERM INT HUP
   while :; do
     player_lives
@@ -559,23 +561,26 @@ keep_open() {
     code=$?
     lived=$(($(date +%s) - opened))
     case "$why" in
-      1) note "TV $number: its screen changed"; failures=0 closed_before=no misplaced=0; continue ;;
-      3) note "TV $number: the network is there now, opened again"; closed_before=no; continue ;;
-      2) note "TV $number: opened on another screen, trying again"; misplaced=$((misplaced + 1)) closed_before=no; continue ;;
+      1) note "TV $number: its screen changed"; failures=0 misplaced=0; continue ;;
+      3) note "TV $number: the network is there now, opened again"; continue ;;
+      2) note "TV $number: opened on another screen, trying again"; misplaced=$((misplaced + 1)); continue ;;
     esac
     note "TV $number: closed after $lived s, code $code"
 
     if [ "$code" = 0 ] && [ "$lived" -ge 3 ]; then
-      if [ "$closed_before" = yes ] && [ "$lived" -le "$CLOSE_AGAIN" ]; then
+      # Whichever TV it was: with several, the second Alt+F4 may land on another one than the first.
+      last=$(cat "$state/closed" 2>/dev/null || echo 0)
+      now=$(date +%s)
+      echo "$now" > "$state/closed"
+      if [ $((now - last)) -le "$CLOSE_AGAIN" ]; then
         note "TV $number: closed twice, staying closed"
         kill "$$"
         rest 60
       fi
-      closed_before=yes failures=0
+      failures=0
       rest 1
       continue
     fi
-    closed_before=no
     # One that cannot stay open is tried less often, so the computer is not kept busy with it.
     if [ "$lived" -lt 10 ]; then failures=$((failures + 1)); else failures=0; fi
     if [ "$failures" -gt 5 ]; then rest 30; else rest 2; fi

@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const wanted = process.argv.slice(2)
-const browsers = wanted.length > 0 ? wanted.map((entry) => entry.split('=')) : [['google-chrome', '/usr/bin/google-chrome'], ['microsoft-edge', '/usr/bin/microsoft-edge']]
+const browsers = wanted.length > 0 ? wanted.map((entry) => entry.split('=')) : [['google-chrome', '/usr/bin/google-chrome']]
 const wait = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000))
 let failed = 0
 const ok = (what, good, seen = '') => {
