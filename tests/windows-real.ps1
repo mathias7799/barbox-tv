@@ -103,7 +103,8 @@ function Send-AltF4 {
 $port = 18490
 $log = Join-Path $box 'said.log'
 $env:BARBOX_TV_ADDRESS = "http://127.0.0.1:$port/"
-$server = Start-Process -FilePath node -ArgumentList "`"$(Join-Path $PSScriptRoot 'page-server.mjs')`" $port `"$log`"" -PassThru -WindowStyle Hidden
+function Start-Server { Start-Process -FilePath node -ArgumentList "`"$(Join-Path $PSScriptRoot 'page-server.mjs')`" $port `"$log`"" -PassThru -WindowStyle Hidden }
+$server = Start-Server
 try {
     [void](Wait-Until 20 { try { [void](Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$port/windows"); $true } catch { $false } })
     Write-Host ("Windows $([Environment]::OSVersion.Version), PowerShell $($PSVersionTable.PSVersion), screens: " + (([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds)" }) -join '; '))
@@ -162,13 +163,16 @@ try {
         Test-Uncovered 'after a crash'
         Save-Picture "$short-2-after-crash"
 
-        # The power goes, and somebody signs in again: Windows opens what is in the Startup folder.
+        # The power goes, and somebody signs in again: Windows opens what is in the Startup folder. The network is late.
         Get-Players | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
         Get-Browsers | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+        Stop-Process -Id $server.Id -Force
         Start-Sleep -Seconds 3
         $count = @(& $opened).Count
         Invoke-Item -LiteralPath (Join-Path ([Environment]::GetFolderPath('Startup')) 'BarBox TV.lnk')
-        Test-That 'the shortcut in the Startup folder opens it' (Wait-Until 40 { @(& $opened).Count -gt $count })
+        Start-Sleep -Seconds 15
+        $server = Start-Server
+        Test-That 'the shortcut in the Startup folder opens it, also when the network comes later' (Wait-Until 60 { @(& $opened).Count -gt $count })
         Test-That 'and it remembers its code from last time' (@(& $opened)[-1].opened -eq $code -and @(& $opened)[-1].remembered)
         Test-That 'no window but BarBox is on the screen' (@(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.Id -in @(Get-Players | ForEach-Object { $_.ProcessId }) -and $_.MainWindowHandle -ne [IntPtr]::Zero }).Count -eq 0)
         Test-Uncovered 'after sign-in'

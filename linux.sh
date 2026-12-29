@@ -379,12 +379,22 @@ tidy_profile() {
   fi
 }
 
+# Whether BarBox can be reached. With nothing to ask with, it is taken to be.
+online() {
+  if command -v curl >/dev/null; then curl -s -o /dev/null --max-time 4 "$address"
+  elif command -v wget >/dev/null; then wget -q -O /dev/null -T 4 -t 1 "$address"
+  fi 9>&- </dev/null
+}
+
 # ---- The screens ----------------------------------------------------------------------------------------------------
+
+# A question to the desktop, which may be too busy to answer: BarBox must not wait for it.
+ask() { if command -v timeout >/dev/null; then timeout 5 "$@"; else "$@"; fi 9>&- 2>/dev/null </dev/null; }
 
 # "<name> <x> <y> <width> <height>" for each screen; mirrored screens count as one.
 screens() {
   [ -n "${DISPLAY:-}" ] && command -v xrandr >/dev/null || return 0
-  xrandr --current --listactivemonitors 2>/dev/null |
+  ask xrandr --current --listactivemonitors |
     sed -n 's|^ *[0-9][0-9]*: +\{0,1\}\*\{0,1\}\([^ ]*\) \([0-9]*\)/[0-9]*x\([0-9]*\)/[0-9]*+\(-\{0,1\}[0-9]*\)+\(-\{0,1\}[0-9]*\) .*|\1 \4 \5 \2 \3|p' |
     awk '!seen[$2 " " $3]++'
 }
@@ -396,9 +406,9 @@ place_of() { screens | awk -v name="$1" '$1 == name { print $2, $3, $4, $5; exit
 # which needs xprop and xwininfo; most desktops have them.
 window_of() {
   command -v xprop >/dev/null && command -v xwininfo >/dev/null || return 0
-  for window in $(xprop -root _NET_CLIENT_LIST 2>/dev/null | sed -n 's/.*# //p' | tr -d ','); do
-    [ "$(xprop -id "$window" _NET_WM_PID 2>/dev/null | sed -n 's/.* = //p')" = "$1" ] || continue
-    xwininfo -id "$window" 2>/dev/null | awk '/Absolute upper-left X/ { x = $NF } /Absolute upper-left Y/ { y = $NF } /Width:/ { w = $NF } /Height:/ { h = $NF } END { if (h) print x, y, w, h }'
+  for window in $(ask xprop -root _NET_CLIENT_LIST | sed -n 's/.*# //p' | tr -d ','); do
+    [ "$(ask xprop -id "$window" _NET_WM_PID | sed -n 's/.* = //p')" = "$1" ] || continue
+    ask xwininfo -id "$window" | awk '/Absolute upper-left X/ { x = $NF } /Absolute upper-left Y/ { y = $NF } /Width:/ { w = $NF } /Height:/ { h = $NF } END { if (h) print x, y, w, h }'
     return 0
   done
 }
@@ -522,6 +532,9 @@ keep_open() {
       if [ -z "$place" ]; then rest 5; continue; fi
     fi
     tidy_profile "$folder"
+    # Chrome tries again by itself when it opened before the network was there. Edge stays on its error page.
+    offline=no
+    if [ "$(browser_kind "$browser")" = edge ] && ! online; then offline=yes; fi
     opened=$(date +%s)
     open_browser "$folder" "$place" "$address" &
     pid=$!
@@ -533,6 +546,7 @@ keep_open() {
     lived=$(($(date +%s) - opened))
     case "$why" in
       1) note "TV $number: its screen changed"; failures=0 closed_before=no misplaced=0; continue ;;
+      3) note "TV $number: the network is there now, opened again"; closed_before=no; continue ;;
       2) note "TV $number: opened on another screen, trying again"; misplaced=$((misplaced + 1)) closed_before=no; continue ;;
     esac
     note "TV $number: closed after $lived s, code $code"
@@ -557,13 +571,15 @@ keep_open() {
 # A TV does not go on by itself when the player was ended by force.
 player_lives() { kill -0 "$$" 2>/dev/null || { end_browser "$folder"; exit 1; }; }
 
-# Returns 0 when the browser has gone, 1 when its screen has (moved, turned off, or back with another size), and 2 when
-# the browser is on another TV than its own. That is tried three times: at sign-in a desktop may not be ready yet.
+# Returns 0 when the browser has gone, 1 when its screen has (moved, turned off, or back with another size), 2 when the
+# browser is on another TV than its own, and 3 when it was opened without a network that is there now. The wrong TV is
+# tried three times: at sign-in a desktop may not be ready yet.
 watch_browser() {
   changes=0 looks=0
   while kill -0 "$pid" 2>/dev/null; do
     rest 2
     player_lives
+    if [ "$offline" = yes ] && online; then return 3; fi
     [ "$screen" != - ] || continue
     # Two looks in a row, because a TV that is turned on may flicker between sizes.
     if [ "$(place_of "$screen")" = "$place" ]; then changes=0; else changes=$((changes + 1)); fi

@@ -241,6 +241,19 @@ function Test-InFront {
     return $false
 }
 
+# Whether BarBox can be reached at all: a connection to its address, given two seconds.
+function Test-Online {
+    param([string]$Address)
+    $client = New-Object System.Net.Sockets.TcpClient
+    try {
+        $uri = [Uri]$Address
+        $asked = $client.BeginConnect($uri.Host, $uri.Port, $null, $null)
+        if (-not $asked.AsyncWaitHandle.WaitOne(2000)) { return $false }
+        $client.EndConnect($asked)
+        return $true
+    } catch { return $false } finally { $client.Close() }
+}
+
 # ---- Only in the player ---------------------------------------------------------------------------------------------
 
 function Start-Player {
@@ -266,7 +279,7 @@ function Start-Player {
             Number = [int]$tv.number; Screen = [string]$tv.screen; Folder = (Get-ProfileFolder $browser ([int]$tv.number))
             Process = $null; Place = ''; Opened = $null; NextTry = [datetime]::MinValue
             ClosedBefore = $false; Failures = 0; Moves = 0; SeenWindow = $false; NoWindow = 0
-            Looks = 0; Pushes = 0; Lifts = 0; SeenFull = $false; NotFull = 0
+            Looks = 0; Pushes = 0; Lifts = 0; SeenFull = $false; NotFull = 0; Offline = $false
         }
     })
     Write-Note ('started, TVs: ' + $tvs.Count)
@@ -303,6 +316,8 @@ function Update-Tv {
         $start.FileName = $Browser
         $start.Arguments = Join-Arguments (Get-BrowserArguments $Browser $Tv.Folder $place $Address)
         $start.UseShellExecute = $false
+        # Chrome tries again by itself when it opened before the network was there. Edge stays on its error page.
+        $Tv.Offline = (Get-BrowserKind $Browser) -eq 'edge' -and -not (Test-Online $Address)
         $Tv.Opened = Get-Date
         $Tv.Place = $place; $Tv.Moves = 0; $Tv.SeenWindow = $false; $Tv.NoWindow = 0; $Tv.Looks = 0; $Tv.Pushes = 0
         $Tv.Lifts = 0; $Tv.SeenFull = $false; $Tv.NotFull = 0
@@ -332,6 +347,12 @@ function Update-Tv {
                 $Tv.Process = $null; $Tv.NextTry = [datetime]::MinValue; $Tv.ClosedBefore = $false
                 return $false
             }
+        }
+        if ($Tv.Offline -and (Test-Online $Address)) {
+            Write-Note ('TV ' + $Tv.Number + ': the network is there now, opened again')
+            Stop-Browser $Tv.Folder
+            $Tv.Process = $null; $Tv.NextTry = [datetime]::MinValue; $Tv.ClosedBefore = $false
+            return $false
         }
         # Edge can go on in the background with no window. For somebody looking at the TV it is closed.
         $Tv.Process.Refresh()
@@ -451,7 +472,7 @@ function Get-PlayerScript {
     $names = @(
         'Get-Text', 'Write-Text', 'Get-Places', 'Write-Note', 'Get-BrowserKind', 'Get-BrowserName', 'Find-Browser', 'Get-ProfileFolder',
         'Get-BrowserArguments', 'Join-Arguments', 'Get-Screens', 'Read-Settings', 'Get-ProfileProcess', 'Stop-Browser', 'Reset-CrashMark',
-        'Get-CleanPreferences', 'Get-NextStep', 'Set-Awake', 'Test-Placement', 'Get-WindowPlace', 'Test-InFront', 'Start-Player', 'Update-Tv', 'Stop-Player', 'Get-Shortcuts', 'Invoke-Remove'
+        'Get-CleanPreferences', 'Get-NextStep', 'Set-Awake', 'Test-Placement', 'Get-WindowPlace', 'Test-InFront', 'Test-Online', 'Start-Player', 'Update-Tv', 'Stop-Player', 'Get-Shortcuts', 'Invoke-Remove'
     )
     $parts = @(
         '# BarBox TV: keeps BarBox open on this computer''s TVs. Written by windows.ps1; set up again to change it.',

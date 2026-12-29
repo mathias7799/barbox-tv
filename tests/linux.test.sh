@@ -27,7 +27,7 @@ fresh() {
   data=$at_home/.local/share/barbox-tv
   mkdir -p "$at_home" "$run" "$bin" "$log"
   # The tools the script may use, and no real browser or desktop tool.
-  for tool in sh env cat sed awk grep tr sort head cut rm mkdir mv cp rmdir mktemp id date sleep ps kill readlink wc nohup setsid flock pkill dirname dash bash busybox script; do
+  for tool in sh env cat sed awk grep tr sort head cut rm mkdir mv cp rmdir mktemp id date sleep ps kill readlink wc nohup setsid flock pkill timeout dirname dash bash busybox script; do
     real=$(command -v "$tool") && case "$real" in /*) ln -sf "$real" "$bin/$tool" ;; esac
   done
   # A browser that stays open until it is told to go, and says how it was opened. Exit code: the file "code", or 0.

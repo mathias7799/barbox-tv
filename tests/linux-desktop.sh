@@ -4,7 +4,7 @@
 #
 #   sh tests/linux-desktop.sh labwc     Raspberry Pi OS' desktop: labwc wtype wlr-randr grim swayidle xwayland
 #   sh tests/linux-desktop.sh gnome     Debian's and Ubuntu's: gnome-shell xwayland
-#   sh tests/linux-desktop.sh x11       an older desktop: xvfb openbox xdotool imagemagick
+#   sh tests/linux-desktop.sh x11       an older desktop: xserver-xorg-core xserver-xorg-video-dummy openbox xdotool imagemagick
 #
 # Also needed: Node, curl, dbus, x11-xserver-utils, x11-utils and Google Chrome. Made for a test runner.
 # Pictures are left in the folder "pictures".
@@ -68,17 +68,38 @@ sign_in() {
       until_true 30 '[ -s "$box/env" ]' || { echo 'the desktop did not start'; cat "$box/desktop.log"; exit 1; }
       ;;
     x11)
-      rm -f /tmp/.X77-lock
-      Xvfb :77 -crtcs 2 -screen 0 3200x1080x24 -ac > "$box/desktop.log" 2>&1 &
-      sleep 2
+      # Xorg with its "dummy" card, which has several outputs and no monitor.
+      cat > "$box/xorg.conf" <<CONF
+Section "Device"
+  Identifier "card"
+  Driver "dummy"
+  VideoRam 256000
+EndSection
+Section "Monitor"
+  Identifier "monitor"
+  HorizSync 5.0-1000.0
+  VertRefresh 5.0-200.0
+  Modeline "tv1" 148.50 1920 2008 2052 2200 1080 1084 1089 1125
+  Modeline "tv2" 74.25 1280 1390 1430 1650 720 725 730 750
+EndSection
+Section "Screen"
+  Identifier "screen"
+  Device "card"
+  Monitor "monitor"
+  DefaultDepth 24
+  SubSection "Display"
+    Depth 24
+    Modes "tv1" "tv2"
+    Virtual 3200 1080
+  EndSubSection
+EndSection
+CONF
+      sudo pkill -x Xorg; sleep 1
+      sudo Xorg :77 -ac -noreset -novtswitch -sharevts -config "$box/xorg.conf" -logfile "$box/xorg.log" > "$box/desktop.log" 2>&1 &
+      sleep 4
       clean_env DISPLAY=:77 XDG_CURRENT_DESKTOP=LXDE XDG_SESSION_TYPE=x11 dbus-run-session -- sh -c '
-        xrandr
-        first=$(xrandr | sed -n "s/ connected.*//p" | head -n 1)
-        second=$(xrandr | sed -n "s/ .*connected.*//p" | sed -n 2p)
-        xrandr --newmode tv1 148.50 1920 2008 2052 2200 1080 1084 1089 1125
-        xrandr --newmode tv2 74.25 1280 1390 1430 1650 720 725 730 750
-        xrandr --addmode "$first" tv1; xrandr --addmode "$second" tv2
-        xrandr --output "$first" --mode tv1 --pos 0x0 --output "$second" --mode tv2 --pos 1920x0
+        xrandr --output DUMMY0 --mode tv1 --pos 0x0
+        xrandr --addmode DUMMY1 tv2; xrandr --output DUMMY1 --mode tv2 --pos 1920x0
         xrandr
         xset s 600 600
         openbox & sleep 2; "$1"; wait' sh "$box/tell" >> "$box/desktop.log" 2>&1 &
@@ -135,6 +156,11 @@ ok 'BarBox opens on both TVs' 'until_true 60 "[ \$(codes | wc -w) = 2 ]"'
 ok 'each on its own screen, all of it' 'until_true 30 "[ \"\$(places)\" = \"\$(screens_now)\" ]"'
 echo "  windows: $(places)"
 [ "$kind" != gnome ] || shell_eval 'JSON.stringify([Main.overview.visible, global.get_window_actors().map(w => { const r = w.meta_window.get_frame_rect(); return [w.meta_window.get_wm_class(), r.x, r.y, r.width, r.height, w.meta_window.is_fullscreen()] })])'
+echo "  what the player sees of the windows, and how long it takes:"
+for p in $(grep -lzx -- "--user-data-dir=$data/profiles/chrome-[12]" /proc/[0-9]*/cmdline 2>/dev/null | cut -d/ -f3); do
+  from=$(date +%s); seen=$(within env BARBOX_TV_LIBRARY=1 sh -c '. "$1"; window_of "$2"' sh "$data/player.sh" "$p"); echo "    $p: ${seen:-nothing}, $(($(date +%s) - from)) s"
+done
+within xprop -root _NET_CLIENT_LIST
 picture 1-open
 ok 'with sound, without a click' '[ $(lines "\"sound\":\"running\"") -ge 2 ]'
 ok 'nothing was opened on the wrong screen on the way' '! grep -q "another screen" "$data/log"'

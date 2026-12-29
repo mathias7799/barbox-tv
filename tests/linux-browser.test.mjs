@@ -48,7 +48,7 @@ for (const [index, [name, path]] of browsers.entries()) {
     await wait(8)
     server = spawn(process.execPath, [join(here, 'page-server.mjs'), String(port), log], { stdio: 'inherit' })
     const open = ok('opens by itself when the network comes 8 seconds late', await until(60, () => new Set(lines().filter((line) => line.opened).map((line) => line.opened)).size === 2), lines())
-    if (!open) continue
+    if (!open) { console.log(readFileSync(join(home, '.local/share/barbox-tv/log'), 'utf8')); continue }
     const codes = [...new Set(lines().filter((line) => line.opened).map((line) => line.opened))]
     await until(20, () => codes.every((code) => lines().some((line) => line.tv === code && line.fullScreen)))
     const said = codes.map((code) => lines().findLast((line) => line.tv === code && line.place))
