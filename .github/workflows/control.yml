@@ -1,0 +1,61 @@
+name: control
+on:
+  push:
+    paths: ["**.go", go.mod, go.sum, internal/cli/THIRD-PARTY.txt, .github/workflows/control.yml]
+  pull_request:
+    paths: ["**.go", go.mod, go.sum, internal/cli/THIRD-PARTY.txt, .github/workflows/control.yml]
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test ./...
+      - name: gofmt
+        if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - name: Race detector
+        if: runner.os == 'Linux'
+        run: go test -race ./...
+      - name: Fuzz what reads from the network
+        if: runner.os == 'Linux'
+        run: |
+          go test ./internal/lg -run '^$' -fuzz '^FuzzParse$' -fuzztime 20s
+          go test ./internal/googletv -run '^$' -fuzz '^FuzzDecode$' -fuzztime 20s
+          go test ./internal/googletv -run '^$' -fuzz '^FuzzReadMessage$' -fuzztime 20s
+          go test ./internal/lan -run '^$' -fuzz '^FuzzOffers$' -fuzztime 20s
+          go test ./internal/lan -run '^$' -fuzz '^FuzzAnswersSearch$' -fuzztime 20s
+
+  # Shows that it builds for every system. Nothing is kept or published.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.x"
+      - run: |
+          for system in windows/amd64 linux/amd64 linux/arm64 linux/arm; do
+            GOOS=${system%/*} GOARCH=${system#*/} GOARM=6 go vet ./...
+            GOOS=${system%/*} GOARCH=${system#*/} GOARM=6 go build -trimpath -ldflags="-s -w" -o "out/${system%/*}-${system#*/}" ./cmd/barbox-tv
+          done
+          ls -l out

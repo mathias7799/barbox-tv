@@ -121,6 +121,51 @@ powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests\windows.tests.ps
 They work in a folder of their own and touch nothing of yours. `BARBOX_TV_ADDRESS` opens another address than
 `https://tv.barbox.dk/`, for trying things out.
 
-Next: a small program that turns the TVs on and off and switches their input. See [docs/DESIGN.md](docs/DESIGN.md).
+## Turning the TVs on and off (first version)
+
+> **Not tried on real TVs yet.** Written from what others have documented, and tested against stand-ins. There is no
+> finished file to fetch either: it is built from this folder.
+
+`barbox-tv` is a small program of its own, in Go. It turns the bar's TVs on and off and switches their input over the bar's
+own network: **LG** (webOS) and **Google TV / Android TV**. It is one file, installs nothing and listens to nothing. It is not
+connected to BarBox yet, so it is used from the command line, in Danish or English like the computer.
+
+```sh
+go build -trimpath -ldflags="-s -w" ./cmd/barbox-tv    # needs Go 1.26 or newer
+
+barbox-tv find                                   # looks for TVs, only when you ask
+barbox-tv pair 192.168.1.20 --name "Above the bar"    # stand in front of the TV: say yes, or type its code
+barbox-tv off 1
+barbox-tv on 1
+barbox-tv input 1                                # shows the inputs
+barbox-tv input 1 "HDMI 2"
+barbox-tv volume 1 up                            # up, down, mute, unmute, 0-100
+barbox-tv status 1
+barbox-tv list                                   # and: name, forget
+```
+
+| | LG | Google TV |
+| --- | --- | --- |
+| Pairing | Say yes on the TV | Type the TV's code on the computer |
+| On | Wake on LAN. Turn it on in the TV's menu first: *Mobile TV On*, *Turn On Via Wi-Fi*, or on the newest *IP control settings*. A cable is safer than Wi-Fi | Only while the TV's network stays on. TCL needs *Screenless service* |
+| Input | The TV's own list, with the names you gave them | HDMI 1 to 4. The TV does not say whether it obeyed |
+| Volume | Yes, also to a number | Up, down, mute |
+
+**What it does and does not do**
+
+- It talks to addresses on private networks only, never to the internet, and follows no redirects.
+- The TV's certificate is remembered at pairing. If another shows up, nothing is sent, and you are told. An old LG without
+  encryption can be paired too; you are told that as well.
+- The keys are in `~/.config/barbox-tv/tvs.json`, on Windows `%AppData%\barbox-tv\tvs.json`, readable by you only. Delete the
+  folder to remove everything.
+- When the router has given a TV a new address, `barbox-tv find` recognises it and corrects the list.
+- Windows warns about programs that are not signed, and this one is not.
+
+```sh
+go vet ./... && go test -race ./...    # stand-ins on this computer only; nothing on your network is contacted
+```
+
+How it is made and where the facts come from: [docs/DESIGN.md](docs/DESIGN.md). `barbox-tv licences` shows the licences of
+what is built in.
 
 MIT licence.

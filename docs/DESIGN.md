@@ -1,7 +1,8 @@
 # Design: controlling the bar's TVs
 
 A small program on the bar's own computer that turns TVs on and off and switches them between football and BarBox, told
-to by the staff from BarBox's bar screen. Written 29 December 2026. Nothing here is built.
+to by the staff from BarBox's bar screen. Written 29 December 2026. Step 1 of the order of work is built, and not yet tried
+on a real TV; see *What is built* at the end.
 
 What is marked **(check)** comes from one source or none and must be tried on a real TV before it is promised.
 
@@ -146,3 +147,45 @@ certificate, and opens a door in the bar's network. No. HDMI-CEC does remove the
 4. Samsung with what turns out to work, CEC on the Raspberry Pi, and one HDMI matrix.
 
 Needed first: a yes to download Go, one LG and one Google TV set to try on, and a decision on signing.
+
+## What is built
+
+`cmd/barbox-tv` with LG and Google TV from the command line.
+
+| | |
+| --- | --- |
+| `internal/tv` | what a TV is to the program: the `Driver` interface that every brand fits behind |
+| `internal/lg`, `internal/googletv` | the two brands, each with a stand-in TV in a `...test` folder |
+| `internal/lan` | finding (SSDP, mDNS) and Wake on LAN |
+| `internal/private` | the only way out: private addresses, no proxy, no redirects, the remembered certificate |
+| `internal/store` | the settings file |
+| `internal/command` | where orders from BarBox will come in, with the rules above. Nothing is connected to it |
+| `internal/cli` | the commands and their texts |
+
+A new brand is a `Driver`, a line in `cmd/barbox-tv` and one for how it is found. A matrix answers `ErrNotSupported` to
+everything but inputs.
+
+**Decided while building**
+
+- **LG is asked without a signature.** aiowebostv and lgtv2 send a manifest signed with LG's test key, which shows up as "LG
+  Remote App". We send our own short list of permissions, unsigned, as LG's Connect SDK does. **(check)** that the TV then
+  gives its power state and MAC address. If it does not tell the state, the app in front decides; if it does not tell the
+  MAC address, `--mac` does.
+- **LG's certificate may not be its own.** Connect SDK compares with one fixed key, so several sets may show the same. The
+  TV's `deviceUUID` is therefore compared too, before our key is sent.
+- **Port 3000, without encryption,** is used only when port 3001 is closed at pairing, and never for a set that was paired with
+  encryption.
+- **LG's off order is sent only to a TV that is on,** and "off" is said when the TV has gone or says so itself.
+- **Google TV has two ports.** The code proves the certificate on the pairing port. The one that is remembered is from the
+  port for orders, seen right after; **(check)** that they are the same.
+- **Google TV's mute key toggles,** so it is only pressed when the TV has told its volume.
+- **The settings folder** is the system's own for the user. On Windows the rights come from the folder `%AppData%`.
+
+**Where the facts come from.** The code is our own; none is copied. The facts are from
+[aiowebostv](https://github.com/home-assistant-libs/aiowebostv) (Apache-2.0),
+[lgtv2](https://github.com/hobbyquaker/lgtv2) (MIT),
+[Connect SDK](https://github.com/ConnectSDK/Connect-SDK-Android-Core) (LG; Apache-2.0),
+[androidtvremote2](https://github.com/tronikos/androidtvremote2) (Apache-2.0),
+[Home Assistant](https://github.com/home-assistant/core) (Apache-2.0),
+[Android's key codes](https://developer.android.com/reference/android/view/KeyEvent), and for mDNS
+[RFC 6762](https://www.rfc-editor.org/rfc/rfc6762). Thank you to those who worked it out.
