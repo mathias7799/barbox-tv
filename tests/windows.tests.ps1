@@ -1,11 +1,9 @@
 # Tests windows.ps1, on Windows, in a folder of its own: no shortcut, no profile and no setting of the person's own is
 # touched.
 #
-#   powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests\windows.tests.ps1            the logic, and one set-up
-#   powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests\windows.tests.ps1 -Browsers  and real browsers (Node)
+#   powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests\windows.tests.ps1
 #
-# -Browsers opens Chrome and Edge in full screen for about two minutes each.
-param([switch]$Browsers)
+# The real thing, with browsers and the lines people paste, is in windows-real.ps1.
 
 $ErrorActionPreference = 'Stop'
 $script:failed = 0
@@ -15,12 +13,6 @@ function Test-That {
     if ($Good) { $script:passed++; Write-Host "  ok     $What" }
     else { $script:failed++; Write-Host "  FAILED $What  $Seen" }
 }
-function Wait-Until {
-    param([int]$Seconds, [scriptblock]$Test)
-    for ($n = 0; $n -lt $Seconds * 2; $n++) { if (& $Test) { return $true }; Start-Sleep -Milliseconds 500 }
-    return $false
-}
-
 $root = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $root 'windows.ps1'
 $box = Join-Path ([IO.Path]::GetTempPath()) ('barbox tv ' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -102,71 +94,21 @@ try {
     Invoke-Remove $false
     Test-That '-Remove leaves nothing' (@(Get-ChildItem -LiteralPath $box -Recurse -File).Count -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $box 'BarBox TV')))
 
-    Write-Host 'The lines people paste'
-    # In a PowerShell of their own, with the policy a new Windows has. Reading the file stands in for irm: both give one text.
-    $env:BARBOX_TV_LIBRARY = $null
-    $read = "(Get-Content -Raw -LiteralPath '$($source.Replace("'", "''"))')"
-    $quiet = '-NoProfile -NonInteractive -ExecutionPolicy Restricted -Command '
-    $out = Join-Path $box 'out.txt'
-    $run = { param($Line) $p = Start-Process -FilePath (Get-PowerShellPath) -ArgumentList ($quiet + '"' + $Line + '"') -RedirectStandardOutput $out -Wait -PassThru -WindowStyle Hidden; $p.ExitCode }
-    $code = & $run "$read | iex"
-    Test-That 'irm | iex sets up' ($code -eq 0 -and (Test-Path -LiteralPath (Join-Path $box 'BarBox TV\settings.json')) -and @(Get-ChildItem -LiteralPath $box -Recurse -Filter *.lnk).Count -eq 4) (Get-Content -Raw -LiteralPath $out)
-    $code = & $run "& ([scriptblock]::Create($read)) -Remove"
-    Test-That '[scriptblock]::Create with -Remove removes it, without a question' ($code -eq 0 -and -not (Test-Path -LiteralPath (Join-Path $box 'BarBox TV')) -and @(Get-ChildItem -LiteralPath $box -Recurse -Filter *.lnk).Count -eq 0) (Get-Content -Raw -LiteralPath $out)
-    $code = & $run "& ([scriptblock]::Create($read))"
-    Test-That 'and without -Remove it sets up' ($code -eq 0 -and (Test-Path -LiteralPath (Join-Path $box 'BarBox TV\settings.json')))
-    Invoke-Remove $false
-    $env:BARBOX_TV_LIBRARY = '1'
-
-    if ($Browsers) {
-        $port = 18480
-        foreach ($exe in @('chrome.exe', 'msedge.exe')) {
-            $path = @("$env:ProgramFiles\Google\Chrome\Application\$exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\$exe", "$env:ProgramFiles\Microsoft\Edge\Application\$exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-            if (-not $path) { Write-Host "$exe is not on this computer, skipped"; continue }
-            Write-Host (Get-BrowserName $path)
-            $port++
-            $log = Join-Path $box "said-$port.log"
-            $env:BARBOX_TV_ADDRESS = "http://127.0.0.1:$port/"
-            function Find-Browser { $path }
-            Invoke-Setup
-            $server = Start-Process -FilePath node -ArgumentList "`"$(Join-Path $PSScriptRoot 'page-server.mjs')`" $port `"$log`"" -PassThru -WindowStyle Hidden
-            $player = Start-Process -FilePath (Get-PowerShellPath) -ArgumentList (Get-PlayerArguments 'Start' $true) -PassThru -WindowStyle Hidden
-            $said = { @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue | ForEach-Object { $_ | ConvertFrom-Json }) }
-            $opened = { @(& $said | Where-Object { $_.opened }) }
-            $profile1 = Get-ProfileFolder $path 1
-            try {
-                Test-That 'opens' (Wait-Until 60 { (& $opened).Count -ge 1 })
-                Test-That 'fills the screen' (Wait-Until 20 { @(& $said | Where-Object { $_.fullScreen -and $_.place[3] -eq $_.screen[1] }).Count -ge 1 }) ([string](Get-Content -LiteralPath $log | Select-Object -Last 1))
-                Test-That 'has sound without a click' (@(& $said | Where-Object { $_.sound -eq 'running' }).Count -ge 1)
-                # A browser writes a new cookie down within 30 seconds.
-                Start-Sleep -Seconds 35
-                $before = (& $opened).Count
-                [void](Get-Process -Id @(Get-ProfileProcess $profile1)[0].ProcessId).CloseMainWindow()
-                Test-That 'closed: comes back' (Wait-Until 30 { (& $opened).Count -gt $before })
-                Test-That 'and remembers its code' ([bool](& $opened)[-1].remembered)
-                Start-Sleep -Seconds 35
-                $before = (& $opened).Count
-                Stop-Process -Id @(Get-ProfileProcess $profile1)[0].ProcessId -Force
-                Test-That 'crashed: comes back' (Wait-Until 30 { (& $opened).Count -gt $before })
-                Test-That 'and remembers its code' ([bool](& $opened)[-1].remembered)
-                Start-Sleep -Seconds 25
-                [void](Get-Process -Id @(Get-ProfileProcess $profile1)[0].ProcessId).CloseMainWindow()
-                [void](Wait-Until 30 { @(Get-ProfileProcess $profile1).Count -eq 0 })
-                [void](Wait-Until 30 { @(Get-ProfileProcess $profile1).Count -ge 1 })
-                Start-Sleep -Seconds 8
-                [void](Get-Process -Id @(Get-ProfileProcess $profile1)[0].ProcessId).CloseMainWindow()
-                Test-That 'closed twice in a row: stays closed' ($player.WaitForExit(40000) -and @(Get-ProfileProcess $profile1).Count -eq 0)
-                Invoke-Remove $false
-                Test-That 'and is removed again' (-not (Test-Path -LiteralPath (Join-Path $box 'BarBox TV')))
-            } finally {
-                Stop-Player
-                Stop-Process -Id $server.Id -Force -ErrorAction SilentlyContinue
-            }
-        }
-    }
+    Write-Host 'Moving a window'
+    # There is one screen on the computers this runs on, so the other TV is made up: the window has to go where it is told.
+    $form = New-Object System.Windows.Forms.Form
+    $form.StartPosition = 'Manual'
+    $form.SetBounds(10, 10, 300, 200)
+    $form.Show()
+    [void](Set-Awake $false)
+    $own = [System.Windows.Forms.Screen]::PrimaryScreen.DeviceName
+    Test-That 'a window on its own TV is left alone' ((Test-Placement $form.Handle $own '100,120,500,400' $true) -and $form.Left -eq 10)
+    Test-That 'a window on another is moved to its place' (-not (Test-Placement $form.Handle '\\.\OTHER' '100,120,500,400' $true) -and "$($form.Left),$($form.Top),$($form.Width),$($form.Height)" -eq '100,120,500,400') "$($form.Bounds)"
+    Test-That 'but not for ever' (-not (Test-Placement $form.Handle '\\.\OTHER' '10,10,300,200' $false) -and $form.Left -eq 100)
+    $form.Dispose()
 } finally {
     Remove-Item -LiteralPath $box -Recurse -Force -ErrorAction SilentlyContinue
-    Remove-Item -Path Env:\BARBOX_TV_TEST_FOLDER, Env:\BARBOX_TV_LIBRARY, Env:\BARBOX_TV_ADDRESS -ErrorAction SilentlyContinue
+    Remove-Item -Path Env:\BARBOX_TV_TEST_FOLDER, Env:\BARBOX_TV_LIBRARY -ErrorAction SilentlyContinue
 }
 Write-Host "$script:passed passed, $script:failed failed"
 if ($script:failed -gt 0) { exit 1 }

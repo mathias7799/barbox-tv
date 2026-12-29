@@ -355,6 +355,7 @@ middle() {
 # The browser of one profile, whoever started it.
 browsers_of() {
   # The words come on standard input, or grep would find itself.
+  # shellcheck disable=SC2062
   printf '%s\n' "--user-data-dir=$1" | grep -lzxF -f - /proc/[0-9]*/cmdline 2>/dev/null | sed 's|/proc/||; s|/cmdline||'
 }
 
@@ -510,7 +511,7 @@ close_all() {
 keep_open() {
   number=$1 screen=$2
   folder=$(profile "$number")
-  pid= failures=0 closed_before=no misplaced=0
+  pid='' failures=0 closed_before=no misplaced=0
   trap 'end_browser "$folder"; exit 0' TERM INT HUP
   while :; do
     player_lives

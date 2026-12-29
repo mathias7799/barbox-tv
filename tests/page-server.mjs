@@ -1,7 +1,10 @@
 // A stand-in for tv.barbox.dk: it remembers a TV by its cookie, as BarBox does, and writes down what the page says of
 // itself, one line of JSON each time.   node page-server.mjs <port> <log file>
-import { appendFileSync } from 'node:fs'
+// /windows and /linux are the two scripts, served the way tv.barbox.dk will.
+import { appendFileSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
+
+const SCRIPTS = { '/windows': '../windows.ps1', '/linux': '../linux.sh' }
 
 const [port, log] = [Number(process.argv[2]), process.argv[3]]
 const write = (line) => appendFileSync(log, `${JSON.stringify({ at: Date.now(), ...line })}\n`)
@@ -23,6 +26,10 @@ createServer((request, response) => {
     write({ opened: code, remembered: tv !== null })
     response.writeHead(200, { 'content-type': 'text/html', 'set-cookie': `tv=${code}; Max-Age=8640000; HttpOnly; SameSite=Strict` })
     return response.end(PAGE)
+  }
+  if (request.url in SCRIPTS) {
+    response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' })
+    return response.end(readFileSync(new URL(SCRIPTS[request.url], import.meta.url)))
   }
   let body = ''
   request.on('data', (part) => (body += part)).on('end', () => {
