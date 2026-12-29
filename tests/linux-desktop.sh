@@ -120,7 +120,7 @@ picture() {
     gnome) within gdbus call --session --dest org.gnome.Shell.Screenshot --object-path /org/gnome/Shell/Screenshot --method org.gnome.Shell.Screenshot.Screenshot false false "$file" ;;
   esac >/dev/null 2>&1 || echo "  no picture $1"
 }
-# The page is one plain colour, so a screen with more than one has something over it: a panel, a bubble, another window.
+# The page is one plain colour, so anything else has something over it: a panel, a bubble, another window.
 uncovered() {
   # GNOME says in a notification that the screen cannot lock without its sign-in program, which is not here.
   [ "$kind" != gnome ] || shell_eval 'Main.messageTray.getSources().forEach(s => s.destroy())' >/dev/null
@@ -132,8 +132,9 @@ uncovered() {
     IFS=, read -r x y w h <<SCREEN
 $screen
 SCREEN
-    colours=$(convert "$file" -crop "${w}x$h+$((x - left))+$y" +repage -depth 8 -format '%k %[hex:p{9,9}]' info: 2>/dev/null)
-    case "$colours" in '1 112233'*) ;; *) echo "         screen $screen: $colours"; return 1 ;; esac
+    # The part of the screen that is another colour. A mouse pointer, which some desktops paint into the picture, is less.
+    other=$(convert "$file" -crop "${w}x$h+$((x - left))+$y" +repage -alpha off -fill white +opaque '#112233' -fill black -opaque '#112233' -colorspace gray -format '%[fx:mean<0.001?0:mean]' info: 2>/dev/null)
+    [ "$other" = 0 ] || { echo "         screen $screen: ${other:-no picture} of it is something else"; return 1; }
   done
 }
 shell_eval() { within gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "$1"; }

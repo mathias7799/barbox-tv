@@ -27,12 +27,16 @@ try {
     $problems = $null
     [void][System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$null, [ref]$problems)
     Test-That 'is read without a mistake' ($problems.Count -eq 0) ([string]($problems | Select-Object -First 1))
-    # As a download that broke off: either it cannot be read at all, or it only holds functions.
+    # As a download that broke off: either it cannot be read at all, or nothing outside the functions calls one of them.
+    # What may be left is the first letters of the word "function".
+    $names = @([regex]::Matches($text, '(?m)^function ([\w-]+)') | ForEach-Object { $_.Groups[1].Value })
     $ran = @()
-    for ($at = 200; $at -lt $text.Length - 60; $at += 997) {
+    foreach ($at in @(for ($n = 200; $n -lt $text.Length; $n += 997) { $n }) + @(($text.Length - 90)..($text.Length - 2))) {
         $errors = $null
         $tree = [System.Management.Automation.Language.Parser]::ParseInput($text.Substring(0, $at), [ref]$null, [ref]$errors)
-        if ($errors.Count -eq 0 -and @($tree.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] }).Count -gt 0) { $ran += $at }
+        if ($errors.Count -gt 0) { continue }
+        $outside = @($tree.EndBlock.Statements | Where-Object { $_ -isnot [System.Management.Automation.Language.FunctionDefinitionAst] } | ForEach-Object { $_.Extent.Text })
+        if (@($outside | Where-Object { $line = $_; @($names | Where-Object { $line -match [regex]::Escape($_) }).Count -gt 0 }).Count -gt 0) { $ran += $at }
     }
     Test-That 'does nothing when it is cut short' ($ran.Count -eq 0) ($ran -join ' ')
 
