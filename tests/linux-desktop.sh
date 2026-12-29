@@ -21,11 +21,12 @@ mkdir -p "$home/.config" "$run" "$pictures"
 chmod 700 "$run"
 failed=0 passed=0 desktop='' server=''
 
-ok() { if eval "$2"; then passed=$((passed + 1)); echo "  ok     $1"; else failed=$((failed + 1)); echo "  FAILED $1"; echo "         $2"; fi; }
+ok() { if eval "$2"; then passed=$((passed + 1)); echo "  ok     $1"; else failed=$((failed + 1)); echo "  FAILED $1"; echo "         $2"; tail -n 5 "$data/log" 2>/dev/null | sed 's/^/         player: /'; fi; }
 until_true() { n=0; while [ $n -lt "$1" ]; do eval "$2" && return 0; sleep 1; n=$((n + 1)); done; return 1; }
 # Everything started here has the temporary folder in its command line or its environment.
 end_all() { for p in $(grep -laF "${box:?}" /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | cut -d/ -f3 | sort -u); do [ "$p" = "$$" ] || kill -9 "$p" 2>/dev/null; done; }
 finish() {
+  picture 9-end
   if [ "$failed" != 0 ]; then
     echo '--- player'; cat "$data/log" 2>/dev/null
     echo '--- page'; tail -n 8 "$log" 2>/dev/null
@@ -38,7 +39,7 @@ trap finish EXIT
 trap 'exit 130' INT TERM
 
 # A program in the running desktop, as if it was opened there.
-within() { env -i $(cat "$box/env") "$@"; }
+within() { env -i $(cat "$box/env") timeout 90 "$@"; }
 
 clean_env() { env -i HOME="$home" XDG_RUNTIME_DIR="$run" PATH="$PATH" LANG=C.UTF-8 BARBOX_TV_ADDRESS="http://127.0.0.1:$port/" "$@"; }
 
@@ -67,12 +68,18 @@ sign_in() {
       until_true 30 '[ -s "$box/env" ]' || { echo 'the desktop did not start'; cat "$box/desktop.log"; exit 1; }
       ;;
     x11)
-      Xvfb :77 -screen 0 3200x1080x24 -ac > "$box/desktop.log" 2>&1 "-xkbdir" /usr/share/X11/xkb &
+      rm -f /tmp/.X77-lock
+      Xvfb :77 -crtcs 2 -screen 0 3200x1080x24 -ac > "$box/desktop.log" 2>&1 &
       sleep 2
       clean_env DISPLAY=:77 XDG_CURRENT_DESKTOP=LXDE XDG_SESSION_TYPE=x11 dbus-run-session -- sh -c '
-        out=$(xrandr | sed -n "s/ connected.*//p" | head -n 1)
-        xrandr --setmonitor TV-1 1920/500x1080/300+0+0 "$out"
-        xrandr --setmonitor TV-2 1280/400x720/250+1920+0 none
+        xrandr
+        first=$(xrandr | sed -n "s/ connected.*//p" | head -n 1)
+        second=$(xrandr | sed -n "s/ .*connected.*//p" | sed -n 2p)
+        xrandr --newmode tv1 148.50 1920 2008 2052 2200 1080 1084 1089 1125
+        xrandr --newmode tv2 74.25 1280 1390 1430 1650 720 725 730 750
+        xrandr --addmode "$first" tv1; xrandr --addmode "$second" tv2
+        xrandr --output "$first" --mode tv1 --pos 0x0 --output "$second" --mode tv2 --pos 1920x0
+        xrandr
         xset s 600 600
         openbox & sleep 2; "$1"; wait' sh "$box/tell" >> "$box/desktop.log" 2>&1 &
       until_true 20 '[ -s "$box/env" ]' || { echo 'the desktop did not start'; cat "$box/desktop.log"; exit 1; }
@@ -113,9 +120,11 @@ if [ "$kind" = labwc ]; then
   mkdir -p "$home/.config/labwc"
   echo "swayidle -w timeout 25 'touch $box/blanked' &" > "$home/.config/labwc/autostart"
 fi
+: > "$log"
 serve
 sign_in
 echo "  screens: $(screens_now)"
+[ "$(screens_now | wc -w)" = 2 ] || { cat "$box/env"; within xrandr; tail -n 60 "$box/desktop.log"; }
 ok 'has two screens' '[ "$(screens_now | wc -w)" = 2 ]'
 find "$home" | sort > "$box/before"
 
@@ -138,6 +147,7 @@ sleep 32
 if [ "$kind" = labwc ]; then
   ok 'the screen was not blanked' '[ ! -e "$box/blanked" ]'
   within wlr-randr --output HEADLESS-2 --off
+  sleep 3; echo '  with one TV off:'; within xrandr --current; within xrandr --current --listactivemonitors; within xrandr --listactivemonitors; within wlr-randr | grep -E '^HEAD|Enabled'
   ok 'a TV that is turned off closes its BarBox' 'until_true 25 "[ \$(browsers) = 1 ]"'
   sleep 8; ok 'and it does not cover the other TV' '[ "$(browsers)" = 1 ]'
   within wlr-randr --output HEADLESS-2 --on --custom-mode 1920x1080

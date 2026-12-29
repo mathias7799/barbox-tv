@@ -74,6 +74,24 @@ function Get-Trace {
 
 function Get-Browsers { @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -match 'BarBox TV\\profiles' -and $_.CommandLine -notmatch '--type=' }) }
 function Get-Players { @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine -match 'player\.ps1.*Start' }) }
+# The page is one plain colour, #112233, so anything else on the screen lies over it: a window, the taskbar, a bubble.
+function Get-Covered {
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $picture = New-Object System.Drawing.Bitmap($b.Width, $b.Height)
+    $draw = [System.Drawing.Graphics]::FromImage($picture)
+    $draw.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+    $covered = 0; $seen = 0
+    for ($x = 4; $x -lt $b.Width; $x += 40) { for ($y = 4; $y -lt $b.Height; $y += 25) { $seen++; $c = $picture.GetPixel($x, $y); if ("$($c.R),$($c.G),$($c.B)" -ne '17,34,51') { $covered++ } } }
+    $draw.Dispose(); $picture.Dispose()
+    return [int](100 * $covered / $seen)
+}
+function Test-Uncovered {
+    param([string]$When)
+    $good = Wait-Until 20 { (Get-Covered) -eq 0 }
+    Test-That "nothing lies over it $When" $good "$(Get-Covered) % is covered"
+}
+Add-Type -Namespace Real -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr window, int how);'
+
 function Send-AltF4 {
     # To the window in front, as a person would; brought in front first, since nobody has clicked on it here.
     $id = @(Get-Browsers)[0].ProcessId
@@ -110,6 +128,7 @@ try {
         Test-That 'over the whole screen' (Wait-Until 20 { @(& $said | Where-Object { $_.place -and $_.place[2] -eq $_.screen[0] -and $_.place[3] -eq $_.screen[1] }).Count -ge 1 }) ([string](Get-Content -LiteralPath $log | Select-Object -Last 1))
         Test-That 'with sound, without a click' (Wait-Until 10 { @(& $said | Where-Object { $_.sound -eq 'running' }).Count -ge 1 })
         Save-Picture "$short-1-open"
+        Test-Uncovered 'after the set-up'
         $code = [string]@(& $opened)[0].opened
 
         $requests = (powercfg /requests) -join "`n"
@@ -124,14 +143,23 @@ try {
         Test-That "Alt+F4 once: it comes back, after $([int]((Get-Date) - $from).TotalSeconds) s" $back ([string](Get-Content -Raw -LiteralPath (Join-Path $folder 'log.txt')))
         Test-That 'and remembers its code' (@(& $opened)[-1].opened -eq $code -and @(& $opened)[-1].remembered)
 
-        Start-Sleep -Seconds 25
+        Test-Uncovered 'after Alt+F4'
+
+        $count = @(& $opened).Count
+        [void][Real.Window]::ShowWindowAsync((Get-Process -Id @(Get-Browsers)[0].ProcessId).MainWindowHandle, 6)
+        Start-Sleep -Seconds 40
+        Test-That 'minimized: left alone while somebody uses the computer' (@(& $opened).Count -eq $count)
+        Test-That 'but back within a minute or so' (Wait-Until 45 { @(& $opened).Count -gt $count })
+        Test-Uncovered 'after that'
+
+        Start-Sleep -Seconds 5
         $count = @(& $opened).Count
         $from = Get-Date
         Stop-Process -Id @(Get-Browsers)[0].ProcessId -Force
         $back = Wait-Until 30 { @(& $opened).Count -gt $count }
         Test-That "a crash: it comes back, after $([int]((Get-Date) - $from).TotalSeconds) s" $back
         Test-That 'and remembers its code' (@(& $opened)[-1].opened -eq $code -and @(& $opened)[-1].remembered)
-        Start-Sleep -Seconds 5
+        Test-Uncovered 'after a crash'
         Save-Picture "$short-2-after-crash"
 
         # The power goes, and somebody signs in again: Windows opens what is in the Startup folder.
@@ -143,7 +171,8 @@ try {
         Test-That 'the shortcut in the Startup folder opens it' (Wait-Until 40 { @(& $opened).Count -gt $count })
         Test-That 'and it remembers its code from last time' (@(& $opened)[-1].opened -eq $code -and @(& $opened)[-1].remembered)
         Test-That 'no window but BarBox is on the screen' (@(Get-Process powershell -ErrorAction SilentlyContinue | Where-Object { $_.Id -in @(Get-Players | ForEach-Object { $_.ProcessId }) -and $_.MainWindowHandle -ne [IntPtr]::Zero }).Count -eq 0)
-        Start-Sleep -Seconds 25
+        Test-Uncovered 'after sign-in'
+        Start-Sleep -Seconds 20
         Save-Picture "$short-3-signed-in-again"
 
         $count = @(& $opened).Count

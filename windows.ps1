@@ -191,6 +191,9 @@ function Set-Awake {
 [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
 [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint change);
 [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr window, out Edges edges);
+public struct Edges { public int Left, Top, Right, Bottom; }
 '@
         }
         # ES_CONTINUOUS (0x80000000), with ES_SYSTEM_REQUIRED (1) and ES_DISPLAY_REQUIRED (2). In decimal, because 5.1
@@ -213,6 +216,28 @@ function Test-Placement {
         # SWP_NOZORDER (4) and SWP_NOACTIVATE (16).
         [void][BarBox.Power]::SetWindowPos($Window, [IntPtr]::Zero, $at[0], $at[1], $at[2], $at[3], 20)
     }
+    return $false
+}
+
+# Where a window is, as "x,y,width,height". A minimized one is far outside every screen.
+function Get-WindowPlace {
+    param([IntPtr]$Window)
+    if (-not ('BarBox.Power' -as [type])) { return '' }
+    $edges = New-Object BarBox.Power+Edges
+    if (-not [BarBox.Power]::GetWindowRect($Window, [ref]$edges)) { return '' }
+    return "$($edges.Left),$($edges.Top),$($edges.Right - $edges.Left),$($edges.Bottom - $edges.Top)"
+}
+
+# Puts BarBox in front of the taskbar and of other windows, and says whether it is there now. Windows lets a program that
+# nobody has clicked on open its window behind the others, which is what happens when BarBox comes back after a crash.
+function Test-InFront {
+    param([IntPtr]$Window, [int]$ProcessId)
+    if (-not ('BarBox.Power' -as [type])) { return $true }
+    if ([BarBox.Power]::GetForegroundWindow() -eq $Window) { return $true }
+    # HWND_TOPMOST (-1) and straight back with HWND_NOTOPMOST (-2) lifts it over the others without keeping it there.
+    # SWP_NOSIZE (1), SWP_NOMOVE (2) and SWP_NOACTIVATE (16).
+    foreach ($layer in @(-1, -2)) { [void][BarBox.Power]::SetWindowPos($Window, [IntPtr]$layer, 0, 0, 0, 0, 19) }
+    [void](New-Object -ComObject WScript.Shell).AppActivate($ProcessId)
     return $false
 }
 
@@ -241,7 +266,7 @@ function Start-Player {
             Number = [int]$tv.number; Screen = [string]$tv.screen; Folder = (Get-ProfileFolder $browser ([int]$tv.number))
             Process = $null; Place = ''; Opened = $null; NextTry = [datetime]::MinValue
             ClosedBefore = $false; Failures = 0; Moves = 0; SeenWindow = $false; NoWindow = 0
-            Looks = 0; Pushes = 0
+            Looks = 0; Pushes = 0; Lifts = 0; SeenFull = $false; NotFull = 0
         }
     })
     Write-Note ('started, TVs: ' + $tvs.Count)
@@ -280,6 +305,7 @@ function Update-Tv {
         $start.UseShellExecute = $false
         $Tv.Opened = Get-Date
         $Tv.Place = $place; $Tv.Moves = 0; $Tv.SeenWindow = $false; $Tv.NoWindow = 0; $Tv.Looks = 0; $Tv.Pushes = 0
+        $Tv.Lifts = 0; $Tv.SeenFull = $false; $Tv.NotFull = 0
         try { $Tv.Process = [System.Diagnostics.Process]::Start($start) }
         catch { Write-Note ('TV ' + $Tv.Number + ': the browser did not start'); $Tv.NextTry = (Get-Date).AddSeconds(30) }
         return $false
@@ -312,11 +338,30 @@ function Update-Tv {
         if ($Tv.Process.MainWindowHandle -ne [IntPtr]::Zero) {
             $Tv.SeenWindow = $true
             $Tv.NoWindow = 0
+            $Tv.Looks = $Tv.Looks + 1
+            $window = $Tv.Process.MainWindowHandle
+            $at = Get-WindowPlace $window
+            $shown = [System.Windows.Forms.Screen]::FromHandle($window).Bounds
+            # Lifted in front once each time it has opened, and then left where people put it.
+            if ($Tv.Looks -ge 2 -and $Tv.Lifts -lt 8) {
+                if (Test-InFront $window $Tv.Process.Id) { $Tv.Lifts = 8 } else { $Tv.Lifts = $Tv.Lifts + 1 }
+            }
+            if ($at -eq "$($shown.X),$($shown.Y),$($shown.Width),$($shown.Height)") { $Tv.SeenFull = $true; $Tv.NotFull = 0 }
+            elseif ($Tv.SeenFull) {
+                # Minimized, or out of full screen, which Edge does when somebody holds Esc or presses F11. A minute is
+                # enough for somebody who is doing something on the computer.
+                $Tv.NotFull = $Tv.NotFull + 1
+                if ($Tv.NotFull -ge 60) {
+                    Write-Note ('TV ' + $Tv.Number + ': not in full screen for a minute, opened again')
+                    Stop-Browser $Tv.Folder
+                    $Tv.Process = $null; $Tv.NextTry = [datetime]::MinValue; $Tv.ClosedBefore = $false
+                }
+                return $false
+            }
             # Looked at every 3 seconds, so a window on its way to full screen is left in peace, and moved three times
             # at most, so a Windows that wants it otherwise is not fought with.
-            $Tv.Looks = $Tv.Looks + 1
             if ($Tv.Screen -and $Tv.Moves -eq 0 -and $Tv.Looks % 3 -eq 0 -and $Tv.Pushes -le 3) {
-                if (Test-Placement $Tv.Process.MainWindowHandle $Tv.Screen $place ($Tv.Pushes -lt 3)) { $Tv.Pushes = 0 }
+                if (Test-Placement $window $Tv.Screen $place ($Tv.Pushes -lt 3)) { $Tv.Pushes = 0 }
                 else {
                     $Tv.Pushes = $Tv.Pushes + 1
                     if ($Tv.Pushes -eq 4) { Write-Note ('TV ' + $Tv.Number + ': Windows keeps BarBox on another screen') }
@@ -406,7 +451,7 @@ function Get-PlayerScript {
     $names = @(
         'Get-Text', 'Write-Text', 'Get-Places', 'Write-Note', 'Get-BrowserKind', 'Get-BrowserName', 'Find-Browser', 'Get-ProfileFolder',
         'Get-BrowserArguments', 'Join-Arguments', 'Get-Screens', 'Read-Settings', 'Get-ProfileProcess', 'Stop-Browser', 'Reset-CrashMark',
-        'Get-CleanPreferences', 'Get-NextStep', 'Set-Awake', 'Test-Placement', 'Start-Player', 'Update-Tv', 'Stop-Player', 'Get-Shortcuts', 'Invoke-Remove'
+        'Get-CleanPreferences', 'Get-NextStep', 'Set-Awake', 'Test-Placement', 'Get-WindowPlace', 'Test-InFront', 'Start-Player', 'Update-Tv', 'Stop-Player', 'Get-Shortcuts', 'Invoke-Remove'
     )
     $parts = @(
         '# BarBox TV: keeps BarBox open on this computer''s TVs. Written by windows.ps1; set up again to change it.',
