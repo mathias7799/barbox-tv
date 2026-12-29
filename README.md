@@ -7,7 +7,7 @@ It is free, it installs nothing, and it can be removed again with one line.
 
 > **Status: first version.** Both scripts are tested automatically on real Windows and Linux desktops with real browsers
 > ([what and how](#tests)), not yet on a real bar's computer with real TVs.
-> **The two lines below are not switched on yet**: `tv.barbox.dk/windows` and `tv.barbox.dk/linux` come when the tests pass.
+> The two lines below are switched on. What they hand out is the commit named in the header `x-barbox-tv-commit`.
 
 ## Set up
 

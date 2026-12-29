@@ -1,0 +1,66 @@
+# The two lines exactly as a bar pastes them, against tv.barbox.dk. Started by hand after a new version is served there.
+name: live
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set up
+        shell: cmd
+        run: powershell -NoProfile -Command "irm https://tv.barbox.dk/windows | iex"
+      - name: BarBox is on the screen, and stays when the browser is ended by force
+        shell: powershell
+        run: |
+          $folder = Join-Path $env:LOCALAPPDATA 'BarBox TV'
+          function Get-Tv { Get-CimInstance Win32_Process -Filter "Name='chrome.exe' OR Name='msedge.exe'" | Where-Object { $_.CommandLine -like '*BarBox TV*profiles*' -and $_.CommandLine -notlike '*--type=*' } }
+          Start-Sleep 20
+          if (-not (Test-Path $folder)) { throw 'nothing was set up' }
+          $tv = @(Get-Tv); if ($tv.Count -ne 1) { throw "expected one browser, found $($tv.Count)" }
+          if ($tv[0].CommandLine -notlike '*https://tv.barbox.dk/*') { throw 'it opened another address' }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $picture = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $picture.Save("$env:RUNNER_TEMP\screen.png")
+          Stop-Process -Id $tv[0].ProcessId -Force
+          Start-Sleep 12
+          $again = @(Get-Tv); if ($again.Count -ne 1 -or $again[0].ProcessId -eq $tv[0].ProcessId) { throw 'it did not come back' }
+          Get-Content (Join-Path $folder 'log.txt')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: windows-screen, path: '${{ runner.temp }}/screen.png', if-no-files-found: ignore, retention-days: 5 }
+      - name: Remove
+        shell: cmd
+        run: powershell -NoProfile -Command "& ([scriptblock]::Create((irm https://tv.barbox.dk/windows))) -Remove"
+      - name: Nothing is left
+        shell: powershell
+        run: |
+          if (Test-Path (Join-Path $env:LOCALAPPDATA 'BarBox TV')) { throw 'the folder is still there' }
+          $left = Get-ChildItem ([Environment]::GetFolderPath('Startup')), ([Environment]::GetFolderPath('Desktop')), ([Environment]::GetFolderPath('Programs')) -Filter '*BarBox*' -Recurse
+          if ($left) { throw "left behind: $left" }
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y xvfb openbox x11-xserver-utils x11-utils imagemagick
+      - name: Set up, look, end it by force, and remove
+        run: |
+          export DISPLAY=:9 XDG_SESSION_TYPE=x11 XDG_CURRENT_DESKTOP=openbox
+          Xvfb :9 -screen 0 1920x1080x24 & sleep 2; openbox & sleep 1
+          curl -fsSL https://tv.barbox.dk/linux | sh
+          sleep 20
+          browser() { pgrep -f 'user-data-dir=.*barbox-tv.*' | head -1; }
+          first=$(browser); test -n "$first"
+          import -window root "$RUNNER_TEMP/screen.png"
+          kill -9 "$first"; sleep 12; second=$(browser); test -n "$second"; test "$first" != "$second"
+          curl -fsSL https://tv.barbox.dk/linux | sh -s -- --remove
+          sleep 3; test -z "$(browser)"; test ! -e ~/.local/share/barbox-tv; test ! -e ~/.config/autostart/barbox-tv.desktop
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: linux-screen, path: '${{ runner.temp }}/screen.png', if-no-files-found: ignore, retention-days: 5 }
