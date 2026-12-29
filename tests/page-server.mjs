@@ -21,6 +21,8 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>TV</title><body style=
 
 createServer((request, response) => {
   const tv = /tv=(\w+)/.exec(request.headers.cookie ?? '')?.[1] ?? null
+  // Only a browser opens it; the player asking whether anybody answers does not.
+  if (request.url === '/' && !/Mozilla/.test(request.headers['user-agent'] ?? '')) return response.end()
   if (request.url === '/') {
     const code = tv ?? `code${String(++given)}`
     write({ opened: code, remembered: tv !== null })

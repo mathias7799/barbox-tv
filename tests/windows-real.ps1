@@ -196,7 +196,10 @@ try {
         $text = Invoke-Pasted "& ([scriptblock]::Create((irm http://127.0.0.1:$port/windows))) -Remove"
         Write-Host (($text -split "`r?`n" | ForEach-Object { "    | $_" }) -join "`n")
         Test-That 'the -Remove line removes it and closes it' (@(Get-Players).Count -eq 0 -and @(Get-Browsers).Count -eq 0 -and -not (Test-Path -LiteralPath $folder))
-        $left = @(Compare-Object $before (Get-Trace) | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+        # The runner has Firefox, whose own scheduled task makes this folder whenever it likes.
+        $firefox = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'Mozilla'
+        if (Test-Path -LiteralPath $firefox) { Write-Host "  Firefox's folder: $((Get-ChildItem -LiteralPath $firefox -Recurse -Force | Select-Object -First 6 | ForEach-Object { $_.FullName }) -join '; ')" }
+        $left = @(Compare-Object $before (Get-Trace) | Where-Object { $_.InputObject -ne 'local Mozilla' } | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
         $running = @(Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -and $_.CommandLine -match 'BarBox TV' } | ForEach-Object { "$($_.Name) $($_.CommandLine)" })
         Test-That 'no process of it is left' ($running.Count -eq 0) ($running -join '; ')
         Test-That 'and the computer is as it was' ($left.Count -eq 0) ($left -join '; ')

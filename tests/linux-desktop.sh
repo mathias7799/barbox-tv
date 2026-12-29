@@ -39,7 +39,7 @@ trap finish EXIT
 trap 'exit 130' INT TERM
 
 # A program in the running desktop, as if it was opened there.
-within() { env -i $(cat "$box/env") timeout 90 "$@"; }
+within() { env -i $(cat "$box/env") timeout 25 "$@"; }
 
 clean_env() { env -i HOME="$home" XDG_RUNTIME_DIR="$run" PATH="$PATH" LANG=C.UTF-8 BARBOX_TV_ADDRESS="http://127.0.0.1:$port/" "$@"; }
 
@@ -157,9 +157,10 @@ ok 'each on its own screen, all of it' 'until_true 30 "[ \"\$(places)\" = \"\$(s
 echo "  windows: $(places)"
 [ "$kind" != gnome ] || shell_eval 'JSON.stringify([Main.overview.visible, global.get_window_actors().map(w => { const r = w.meta_window.get_frame_rect(); return [w.meta_window.get_wm_class(), r.x, r.y, r.width, r.height, w.meta_window.is_fullscreen()] })])'
 echo "  what the player sees of the windows, and how long it takes:"
-for p in $(grep -lzx -- "--user-data-dir=$data/profiles/chrome-[12]" /proc/[0-9]*/cmdline 2>/dev/null | cut -d/ -f3); do
-  from=$(date +%s); seen=$(within env BARBOX_TV_LIBRARY=1 sh -c '. "$1"; window_of "$2"' sh "$data/player.sh" "$p"); echo "    $p: ${seen:-nothing}, $(($(date +%s) - from)) s"
+for n in 1 2; do
+  within env BARBOX_TV_LIBRARY=1 sh -c '. "$1"; browser=$(setting browser); for p in $(browsers_of "$(profile "$2")"); do from=$(date +%s); seen=$(window_of "$p"); echo "    TV $2, process $p: ${seen:-nothing}, $(($(date +%s) - from)) s"; done' sh "$data/player.sh" "$n"
 done
+for f in /proc/[0-9]*/cmdline; do tr '\0' '|' < "$f" 2>/dev/null | grep -F "user-data-dir=$data" | grep -v -- --type= | cut -c1-330 | sed "s|^|    $f |"; done
 within xprop -root _NET_CLIENT_LIST
 picture 1-open
 ok 'with sound, without a click' '[ $(lines "\"sound\":\"running\"") -ge 2 ]'
