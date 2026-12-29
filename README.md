@@ -7,6 +7,7 @@ It is free, it installs nothing, and it can be removed again with one line.
 
 > **Status: first version.** The Linux script is tested with stand-ins and with a real browser on made-up screens, not
 > yet on a real bar's computer. The Windows script has not been run on Windows yet.
+> **The two lines below are not switched on yet**: `tv.barbox.dk/windows` and `tv.barbox.dk/linux` come when the tests pass.
 
 ## Set up
 
