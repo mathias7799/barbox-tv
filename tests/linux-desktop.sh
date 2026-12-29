@@ -61,7 +61,7 @@ sign_in() {
         gnome-shell --headless --wayland --unsafe-mode --virtual-monitor 1920x1080 --virtual-monitor 1280x720 --wayland-display barbox-0 &
         sleep 8
         export WAYLAND_DISPLAY=barbox-0
-        for x in /tmp/.X11-unix/X*; do DISPLAY=:${x##*X}; done
+        for x in /tmp/.X11-unix/X*; do DISPLAY=:${x##*X}; break; done
         for a in "$XDG_RUNTIME_DIR"/.mutter-Xwaylandauth.*; do XAUTHORITY=$a; done
         export DISPLAY XAUTHORITY
         "$1"; wait' sh "$box/tell" > "$box/desktop.log" 2>&1 &
@@ -133,9 +133,11 @@ codes() { sed -n 's/.*"opened":"\([a-z0-9]*\)".*/\1/p' "$log" | sort -u | tr '\n
 # Where each TV last said it was, in order.
 places() { for c in $(codes); do grep "\"tv\":\"$c\"" "$log" | tail -n 1 | sed -n 's/.*"place":\[\([^]]*\)\].*/\1/p'; done | sort | tr '\n' ' '; }
 screens_now() { within xrandr --current --listactivemonitors | sed -n 's|.* \([0-9]*\)/[0-9]*x\([0-9]*\)/[0-9]*+\([0-9]*\)+\([0-9]*\) .*|\3,\4,\1,\2|p' | sort | tr '\n' ' '; }
-browsers() { cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' '\n' | grep -cx -- "--user-data-dir=$data/profiles/chrome-[12]" || :; }
+browsers() { for n in 1 2; do within env BARBOX_TV_LIBRARY=1 sh -c '. "$1"; browser=google-chrome; browsers_of "$(profile "$2")"' sh "$box/player" "$n"; done | wc -l; }
 
 echo "$kind"
+# The player outside its folder, so it can still be asked after it has been removed.
+sed -n "/<<'BARBOX_TV_PLAYER'/,/^BARBOX_TV_PLAYER/p" "$here/linux.sh" | sed '1d;$d' > "$box/player"
 if [ "$kind" = labwc ]; then
   # What raspi-config writes when screen blanking is on, only quicker.
   mkdir -p "$home/.config/labwc"
@@ -160,7 +162,6 @@ echo "  what the player sees of the windows, and how long it takes:"
 for n in 1 2; do
   within env BARBOX_TV_LIBRARY=1 sh -c '. "$1"; browser=$(setting browser); for p in $(browsers_of "$(profile "$2")"); do from=$(date +%s); seen=$(window_of "$p"); echo "    TV $2, process $p: ${seen:-nothing}, $(($(date +%s) - from)) s"; done' sh "$data/player.sh" "$n"
 done
-for f in /proc/[0-9]*/cmdline; do tr '\0' '|' < "$f" 2>/dev/null | grep -F "user-data-dir=$data" | grep -v -- --type= | cut -c1-330 | sed "s|^|    $f |"; done
 within xprop -root _NET_CLIENT_LIST
 picture 1-open
 ok 'with sound, without a click' '[ $(lines "\"sound\":\"running\"") -ge 2 ]'

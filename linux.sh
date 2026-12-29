@@ -352,11 +352,17 @@ middle() {
   echo "$(($1 + $3 / 2 - 200)),$(($2 + $4 / 2 - 150))"
 }
 
-# The browser of one profile, whoever started it.
+# The browser of one profile, whoever started it: not its helpers, which carry --type. Chrome with a window on the screen
+# writes its own command line anew with spaces between the words, so both that and the usual zero bytes are read.
 browsers_of() {
   # The words come on standard input, or grep would find itself.
   # shellcheck disable=SC2062
-  printf '%s\n' "--user-data-dir=$1" | grep -lzxF -f - /proc/[0-9]*/cmdline 2>/dev/null | sed 's|/proc/||; s|/cmdline||'
+  printf '%s\n' "--user-data-dir=$1" | grep -laF -f - /proc/[0-9]*/cmdline 2>/dev/null | while read -r file; do
+    case "$(cat "$file" 2>/dev/null | tr '\0' ' ') " in
+      *' --type='*) ;;
+      *"--user-data-dir=$1 "*) file=${file#/proc/}; echo "${file%/cmdline}" ;;
+    esac
+  done
 }
 
 end_browser() {

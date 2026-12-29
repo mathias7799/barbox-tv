@@ -31,6 +31,8 @@ for (const [index, [name, path]] of browsers.entries()) {
   // Every program of the computer but its browsers and what speaks to its desktop: only the wrapped one can be found.
   const mine = new Set([name, 'xrandr', 'xset', 'systemd-inhibit', 'gnome-session-inhibit', 'kde-inhibit'])
   for (const file of readdirSync('/usr/bin')) if (!mine.has(file) && !/chrom|edge/i.test(file)) symlinkSync(join('/usr/bin', file), join(bin, file))
+  // The player outside its folder, so it can still be asked after it has been removed.
+  writeFileSync(join(box, 'player'), readFileSync(join(here, '..', 'linux.sh'), 'utf8').split("<<'BARBOX_TV_PLAYER'\n")[1].split('\nBARBOX_TV_PLAYER\n')[0])
   const program = (file, text) => { writeFileSync(join(bin, file), text); chmodSync(join(bin, file), 0o755) }
   program(name, `#!/bin/sh\nexec "${path}" --headless=new --screen-info='{0,0 1920x1080}{1920,0 1280x720}' ${process.env.NO_SANDBOX ? '--no-sandbox' : ''} "$@"\n`)
   program('xrandr', "#!/bin/sh\nprintf ' 0: +*HDMI-1 1920/530x1080/300+0+0  HDMI-1\\n 1: +HDMI-2 1280/530x720/300+1920+0  HDMI-2\\n'\n")
@@ -40,7 +42,7 @@ for (const [index, [name, path]] of browsers.entries()) {
   const script = (...words) => spawnSync('setsid', ['-w', 'sh', ...words], { env, input: '', encoding: 'utf8', timeout: 90_000, stdio: ['pipe', 'pipe', 'pipe'] })
   const lines = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [])
   const until = async (seconds, test) => { for (let n = 0; n < seconds * 2; n += 1) { if (test()) return true; await wait(0.5) } return false }
-  const mains = (number) => spawnSync('sh', ['-c', `printf '%s\\n' "--user-data-dir=$1" | grep -lzxF -f - /proc/[0-9]*/cmdline 2>/dev/null | cut -d/ -f3`, 'sh', join(home, `.local/share/barbox-tv/profiles/${name.replace('google-', '').replace('microsoft-', '')}-${number}`)], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean).map(Number)
+  const mains = (number) => spawnSync('sh', ['-c', '. "$1"; browser=$2; browsers_of "$(profile "$3")"', 'sh', join(box, 'player'), name, String(number)], { env: { ...env, BARBOX_TV_LIBRARY: '1' }, encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean).map(Number)
   let server
   try {
     const setup = script(join(here, '..', 'linux.sh'))

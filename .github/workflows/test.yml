@@ -37,9 +37,16 @@ jobs:
           sed -n "/<<'BARBOX_TV_PLAYER'/,/^BARBOX_TV_PLAYER/p" linux.sh | sed '1d;$d' > /tmp/player.sh
           shellcheck -s sh -S warning -e SC2034,SC2154 linux.sh /tmp/player.sh
       - run: sudo apt-get update && sudo apt-get install -y busybox
-      - run: sh tests/linux.test.sh dash
-      - run: sh tests/linux.test.sh bash
-      - run: sh tests/linux.test.sh "busybox sh"
+      # Mostly waiting, so all three at once.
+      - name: Stand-ins, in dash, bash and busybox sh
+        run: |
+          sh tests/linux.test.sh dash > dash.log 2>&1 & a=$!
+          sh tests/linux.test.sh bash > bash.log 2>&1 & b=$!
+          sh tests/linux.test.sh "busybox sh" > busybox.log 2>&1 & c=$!
+          result=0
+          wait $a || result=1; wait $b || result=1; wait $c || result=1
+          cat dash.log bash.log busybox.log
+          exit $result
       - name: Chrome and Edge for real
         run: node tests/linux-browser.test.mjs
 
