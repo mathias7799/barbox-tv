@@ -78,6 +78,10 @@ jobs:
           sudo chown root:root /opt/microsoft/msedge/msedge-sandbox
           sudo chmod 4755 /opt/microsoft/msedge/msedge-sandbox
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus dbus-x11 x11-xserver-utils x11-utils imagemagick ${{ matrix.packages }}
+      - name: Allow what a person who has signed in at the screen is allowed
+        run: |
+          echo 'polkit.addRule(function (a) { if (a.id.indexOf("org.freedesktop.login1.inhibit") === 0) return polkit.Result.YES; });' | sudo tee /etc/polkit-1/rules.d/01-test.rules
+          sudo systemctl restart polkit; systemd-inhibit --what=idle:sleep --mode=block true && echo 'sleep can be held off'
       - run: sh tests/linux-desktop.sh ${{ matrix.desktop }}
         timeout-minutes: 8
       - uses: actions/upload-artifact@v7

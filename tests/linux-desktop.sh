@@ -186,7 +186,7 @@ ok 'nothing lies over it' 'until_true 20 uncovered'
 ok 'with sound, without a click' '[ $(lines "\"sound\":\"running\"") -ge 2 ]'
 ok 'nothing was opened on the wrong screen on the way' '! grep -q "another screen" "$data/log"'
 if within systemd-inhibit --what=idle:sleep --mode=block true 2>/dev/null; then
-  ok 'sleep is held off' 'within systemd-inhibit --list 2>/dev/null | grep -q "BarBox TV"'
+  ok 'sleep is held off' 'within systemd-inhibit --list 2>/dev/null | grep "BarBox TV" | grep -q block'
 else echo '  (no logind session here, so holding off sleep is not tested)'; fi
 [ "$kind" != x11 ] || ok 'X11 does not blank the screen' 'within xset q | grep -q "timeout:  0"'
 
@@ -213,6 +213,7 @@ sleep 3
 alt_f4
 ok 'Alt+F4 twice: all of it stays closed' 'until_true 25 "[ \$(browsers) = 0 ]" && sleep 6 && [ "$(browsers)" = 0 ]'
 picture 2-closed
+ok 'and sleep is allowed again' '! within systemd-inhibit --list 2>/dev/null | grep -q "BarBox TV"'
 [ "$kind" != x11 ] || ok 'X11 blanks again as before' 'within xset q | grep -q "timeout:  600"'
 ok 'both TVs still have the code they were given' '[ "$(codes | wc -w)" = 2 ]'
 
