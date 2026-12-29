@@ -74,8 +74,9 @@ jobs:
         run: |
           sudo apt-get remove -y google-chrome-stable
           microsoft-edge --version
-          timeout 15 microsoft-edge --headless=new --no-first-run --user-data-dir="$(mktemp -d)" --dump-dom about:blank 2>&1 | tail -n 12 || true
-          sysctl kernel.apparmor_restrict_unprivileged_userns || true
+          # On GitHub's image this file has lost the rights Edge installs it with, and Edge then refuses to start.
+          sudo chown root:root /opt/microsoft/msedge/msedge-sandbox
+          sudo chmod 4755 /opt/microsoft/msedge/msedge-sandbox
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus dbus-x11 x11-xserver-utils x11-utils imagemagick ${{ matrix.packages }}
       - run: sh tests/linux-desktop.sh ${{ matrix.desktop }}
         timeout-minutes: 8

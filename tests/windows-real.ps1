@@ -109,6 +109,19 @@ try {
     [void](Wait-Until 20 { try { [void](Invoke-WebRequest -UseBasicParsing "http://127.0.0.1:$port/windows"); $true } catch { $false } })
     Write-Host ("Windows $([Environment]::OSVersion.Version), PowerShell $($PSVersionTable.PSVersion), screens: " + (([System.Windows.Forms.Screen]::AllScreens | ForEach-Object { "$($_.DeviceName) $($_.Bounds)" }) -join '; '))
 
+    Write-Host 'The question on each screen'
+    # Only asked with more than one screen, so it is called by itself here, and answered by another program with the keyboard.
+    $env:BARBOX_TV_LIBRARY = '1'
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'windows.ps1')
+    $env:BARBOX_TV_LIBRARY = $null
+    $here = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    foreach ($key in @(@('{ENTER}', $true, 'yes'), @('n', $false, 'no'), @('{ESC}', $false, 'esc'))) {
+        $picture = Join-Path $pictures "question-$($key[2]).png"
+        $press = "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; Start-Sleep 4; `$p = New-Object System.Drawing.Bitmap($($here.Width), $($here.Height)); [System.Drawing.Graphics]::FromImage(`$p).CopyFromScreen(0, 0, 0, 0, `$p.Size); `$p.Save('$picture'); [void](New-Object -ComObject WScript.Shell).AppActivate('BarBox TV'); Start-Sleep 1; [System.Windows.Forms.SendKeys]::SendWait('$($key[0])')"
+        [void](Start-Process -FilePath $powershell -ArgumentList "-NoProfile -Command `"$press`"" -PassThru -WindowStyle Hidden)
+        Test-That "$($key[0]) answers $($key[1])" ((Show-ScreenQuestion "0,0,$($here.Width),$($here.Height)") -eq $key[1])
+    }
+
     foreach ($browser in @('Google Chrome', 'Microsoft Edge')) {
         Write-Host $browser
         if ($browser -eq 'Microsoft Edge') {

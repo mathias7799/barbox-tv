@@ -420,9 +420,8 @@ window_of() {
   done
 }
 
-# Whether the middle of a window is on a screen. One that cannot be seen is taken to be right.
+# Whether the middle of a window is on a screen.
 is_on() {
-  [ -n "$1" ] || return 0
   echo "$1 $2" | awk '{ x = $1 + $3 / 2; y = $2 + $4 / 2; exit !(x >= $5 && x < $5 + $7 && y >= $6 && y < $6 + $8) }'
 }
 
@@ -594,7 +593,7 @@ player_lives() { kill -0 "$$" 2>/dev/null || { end_browser "$folder"; exit 1; };
 # browser is on another TV than its own, and 3 when it was opened without a network that is there now. The wrong TV is
 # tried three times: at sign-in a desktop may not be ready yet.
 watch_browser() {
-  changes=0 looks=0
+  changes=0 looks=0 right=0
   while kill -0 "$pid" 2>/dev/null; do
     rest 2
     player_lives
@@ -606,8 +605,13 @@ watch_browser() {
     # Two looks in a row, because a TV that is turned on may flicker between sizes.
     if [ "$(place_of "$screen")" = "$place" ]; then changes=0; else changes=$((changes + 1)); fi
     [ "$changes" -lt 2 ] || return 1
-    if [ "$looks" = 4 ] && [ "$changes" = 0 ] && ! is_on "$(window_of "$pid")" "$place"; then
+    # Looked at until it has been seen in its place twice: small first, and then in full screen.
+    if [ "$right" -lt 2 ] && [ "$looks" -le 30 ] && [ "$changes" = 0 ]; then
+      window=$(window_of "$pid")
+      if [ -z "$window" ]; then continue; fi
+      if is_on "$window" "$place"; then right=$((right + 1)) misplaced=0; continue; fi
       [ "$misplaced" -ge 3 ] || return 2
+      right=2
       note "TV $number: this desktop puts BarBox on another screen"
     fi
   done

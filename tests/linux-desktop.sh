@@ -55,7 +55,7 @@ sign_in() {
       clean_env XDG_CURRENT_DESKTOP=labwc:wlroots XDG_SESSION_TYPE=wayland WLR_BACKENDS=headless WLR_HEADLESS_OUTPUTS=2 \
         WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 dbus-run-session -- labwc -m -s "$box/tell" > "$box/desktop.log" 2>&1 &
       until_true 20 '[ -s "$box/env" ]' || { echo 'the desktop did not start'; cat "$box/desktop.log"; exit 1; }
-      within wlr-randr --output HEADLESS-2 --custom-mode 1920x1080 || :
+      within wlr-randr --output HEADLESS-1 --pos 0,0 --output HEADLESS-2 --custom-mode 1920x1080 --pos 1280,0 || :
       ;;
     gnome)
       clean_env XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_TYPE=wayland dbus-run-session -- sh -c '
@@ -197,7 +197,7 @@ if [ "$kind" = labwc ]; then
   sleep 3; echo '  with one TV off:'; within xrandr --current; within xrandr --current --listactivemonitors; within xrandr --listactivemonitors; within wlr-randr | grep -E '^HEAD|Enabled'
   ok 'a TV that is turned off closes its BarBox' 'until_true 25 "[ \$(browsers) = 1 ]"'
   sleep 8; ok 'and it does not cover the other TV' '[ "$(browsers)" = 1 ]'
-  within wlr-randr --output HEADLESS-2 --on --custom-mode 1920x1080
+  within wlr-randr --output HEADLESS-2 --on --custom-mode 1920x1080 --pos 1280,0
   before=$(lines '"opened"')
   ok 'turned on again, it is back' 'until_true 30 "[ \$(browsers) = 2 ] && [ \$(lines '\''\"opened\"'\'') -gt $before ]"'
   ok 'on its own screen' 'until_true 20 "[ \"\$(places)\" = \"\$(screens_now)\" ]"'
