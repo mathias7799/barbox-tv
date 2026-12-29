@@ -119,12 +119,26 @@ picture() {
     gnome) within gdbus call --session --dest org.gnome.Shell.Screenshot --object-path /org/gnome/Shell/Screenshot --method org.gnome.Shell.Screenshot.Screenshot false false "$file" ;;
   esac >/dev/null 2>&1 || echo "  no picture $1"
 }
+# The page is one plain colour, so a screen with more than one has something over it: a panel, a bubble, another window.
+uncovered() {
+  picture check
+  file=$pictures/$kind-check.png
+  [ -s "$file" ] || return 1
+  left=$(screens_now | tr ' ' '\n' | cut -d, -f1 | sort -n | grep -m 1 .)
+  for screen in $(screens_now); do
+    IFS=, read -r x y w h <<SCREEN
+$screen
+SCREEN
+    colours=$(convert "$file" -crop "${w}x$h+$((x - left))+$y" +repage -depth 8 -format '%k %[hex:p{9,9}]' info: 2>/dev/null)
+    case "$colours" in '1 112233'*) ;; *) echo "         screen $screen: $colours"; return 1 ;; esac
+  done
+}
 shell_eval() { within gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell --method org.gnome.Shell.Eval "$1"; }
 alt_f4() {
   case "$kind" in
     labwc) within wtype -M alt -k F4 -m alt ;;
     x11) within xdotool key --clearmodifiers alt+F4 ;;
-    gnome) shell_eval 'const C = imports.gi.Clutter; const k = C.get_default_backend().get_default_seat().create_virtual_device(C.InputDeviceType.KEYBOARD_DEVICE); let t = Date.now() * 1000; k.notify_keyval(t, C.KEY_Alt_L, C.KeyState.PRESSED); k.notify_keyval(t + 1, C.KEY_F4, C.KeyState.PRESSED); k.notify_keyval(t + 2, C.KEY_F4, C.KeyState.RELEASED); k.notify_keyval(t + 3, C.KEY_Alt_L, C.KeyState.RELEASED); 1' >/dev/null ;;
+    gnome) shell_eval 'const C = imports.gi.Clutter; const k = C.get_default_backend().get_default_seat().create_virtual_device(C.InputDeviceType.KEYBOARD_DEVICE); let t = Date.now() * 1000; k.notify_keyval(t, C.KEY_Alt_L, C.KeyState.PRESSED); k.notify_keyval(t + 1, C.KEY_F4, C.KeyState.PRESSED); k.notify_keyval(t + 2, C.KEY_F4, C.KeyState.RELEASED); k.notify_keyval(t + 3, C.KEY_Alt_L, C.KeyState.RELEASED); 1' ;;
   esac
 }
 
@@ -164,6 +178,7 @@ for n in 1 2; do
 done
 within xprop -root _NET_CLIENT_LIST
 picture 1-open
+ok 'nothing lies over it' 'until_true 20 uncovered'
 ok 'with sound, without a click' '[ $(lines "\"sound\":\"running\"") -ge 2 ]'
 ok 'nothing was opened on the wrong screen on the way' '! grep -q "another screen" "$data/log"'
 if within systemd-inhibit --what=idle:sleep --mode=block true 2>/dev/null; then
@@ -189,7 +204,8 @@ fi
 before=$(lines '"opened"')
 alt_f4
 ok 'Alt+F4 once: it comes back' 'until_true 20 "[ \$(lines '\''\"opened\"'\'') -gt $before ]"'
-sleep 5
+ok 'and nothing lies over it' 'until_true 20 uncovered'
+sleep 3
 alt_f4
 ok 'Alt+F4 twice: all of it stays closed' 'until_true 25 "[ \$(browsers) = 0 ]" && sleep 6 && [ "$(browsers)" = 0 ]'
 picture 2-closed
@@ -205,6 +221,7 @@ sign_in
 ok 'BarBox opens by itself on both' 'until_true 60 "[ \$((\$(lines '\''\"opened\"'\'') - $before)) -ge 2 ]"'
 ok 'with the codes from last time' '[ "$(codes | wc -w)" = 2 ]'
 ok 'each on its own screen' 'until_true 30 "[ \"\$(places)\" = \"\$(screens_now)\" ]"'
+ok 'nothing lies over it' 'until_true 20 uncovered'
 picture 3-signed-in-again
 
 within sh -c "curl -fsSL http://127.0.0.1:$port/linux | setsid -w sh -s -- --remove" > "$box/out" 2>&1

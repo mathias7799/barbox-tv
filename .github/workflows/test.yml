@@ -62,10 +62,10 @@ jobs:
           - desktop: gnome
             packages: gnome-shell xwayland libglib2.0-bin
           - desktop: x11
-            packages: xserver-xorg-core xserver-xorg-video-dummy openbox xdotool imagemagick libglib2.0-bin
+            packages: xserver-xorg-core xserver-xorg-video-dummy openbox xdotool libglib2.0-bin
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus dbus-x11 x11-xserver-utils x11-utils ${{ matrix.packages }}
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends dbus dbus-x11 x11-xserver-utils x11-utils imagemagick ${{ matrix.packages }}
       - run: sh tests/linux-desktop.sh ${{ matrix.desktop }}
         timeout-minutes: 8
       - uses: actions/upload-artifact@v7

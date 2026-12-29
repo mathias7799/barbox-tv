@@ -432,6 +432,14 @@ on_labwc() { case "$(desktop)" in *labwc*) return 0 ;; esac; ps -eo comm 2>/dev/
 on_x11() { [ -n "${DISPLAY:-}" ] && [ -z "${WAYLAND_DISPLAY:-}" ]; }
 knows_desktop() { case "$(desktop)" in *gnome* | *kde* | *lxde*) return 0 ;; esac; on_labwc; }
 
+# GNOME starts in its overview, where BarBox is only a small picture among others. This closes the overview.
+leave_overview() {
+  case "$(desktop)" in *gnome*) ;; *) return 0 ;; esac
+  command -v gdbus >/dev/null || return 0
+  ask gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
+    --method org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive '<false>' >/dev/null
+}
+
 # Runs the player again inside the desktop's own "do not sleep" programs. They let go by themselves when it ends, so
 # no power setting is ever changed.
 stay_awake() {
@@ -585,12 +593,14 @@ watch_browser() {
   while kill -0 "$pid" 2>/dev/null; do
     rest 2
     player_lives
+    looks=$((looks + 1))
+    # Only while it opens: after that the overview is somebody who wants to do something.
+    [ "$looks" -gt 6 ] || leave_overview
     if [ "$offline" = yes ] && online; then return 3; fi
     [ "$screen" != - ] || continue
     # Two looks in a row, because a TV that is turned on may flicker between sizes.
     if [ "$(place_of "$screen")" = "$place" ]; then changes=0; else changes=$((changes + 1)); fi
     [ "$changes" -lt 2 ] || return 1
-    looks=$((looks + 1))
     if [ "$looks" = 4 ] && [ "$changes" = 0 ] && ! is_on "$(window_of "$pid")" "$place"; then
       [ "$misplaced" -ge 3 ] || return 2
       note "TV $number: this desktop puts BarBox on another screen"
