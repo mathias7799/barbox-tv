@@ -1,0 +1,37 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      # powershell, not pwsh: Windows PowerShell 5.1 is what a bar's computer has.
+      - name: The logic, a set-up, and the lines people paste
+        run: powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests\windows.tests.ps1
+        shell: cmd
+      - name: Chrome and Edge for real
+        run: powershell -NoProfile -ExecutionPolicy RemoteSigned -File tests\windows.tests.ps1 -Browsers
+        shell: cmd
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shellcheck
+        run: |
+          # The player is a text inside linux.sh; its names are used on both sides, so SC2034 and SC2154 say nothing here.
+          sed -n "/<<'BARBOX_TV_PLAYER'/,/^BARBOX_TV_PLAYER/p" linux.sh | sed '1d;$d' > /tmp/player.sh
+          shellcheck -s sh -S warning -e SC2034,SC2154 linux.sh /tmp/player.sh
+      - run: sudo apt-get update && sudo apt-get install -y busybox
+      - run: sh tests/linux.test.sh dash
+      - run: sh tests/linux.test.sh bash
+      - run: sh tests/linux.test.sh "busybox sh"
+      - name: Chrome and Edge for real
+        run: node tests/linux-browser.test.mjs
